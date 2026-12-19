@@ -102,13 +102,13 @@ namespace nd_network
 
 
 
-    String GetWiFiLocalIP();
+    String GetLocalIP();
     String GetEthernetLocalIP();
     void   SetWiFiModeSTA();
     bool   GetWiFiHostByName(const char *hostname, IPAddress &ip);
 
     // Status & Telemetry
-    bool        IsWiFiConnected();
+    bool        IsNetworkConnected();
     bool        IsEthernetConnected();
     int         GetWiFiRSSI();
     int         GetWiFiStatus();

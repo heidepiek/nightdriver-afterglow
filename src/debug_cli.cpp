@@ -32,9 +32,11 @@
 #include <charconv>
 #include <cstring>
 #include <driver/gpio.h>
+#include <esp_app_desc.h>
 #include <esp_heap_caps.h>
 #include <esp_intr_alloc.h>
 #include <esp_log.h>
+#include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <esp_system.h>
 #include <esp_timer.h>
@@ -590,6 +592,10 @@ void DoUptime(const cli_argv &)
     uint32_t seconds = (uint32_t)(total_seconds % 60);
 
     cli_printf("Uptime: %u days, %02u:%02u:%02u\n", (unsigned int)days, (unsigned int)hours, (unsigned int)minutes, (unsigned int)seconds);
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    cli_printf("Running: %s, ELF SHA256: %s\n",
+               running ? running->label : "unknown",
+               esp_app_get_elf_sha256_str());
 
     if (l_rtcPanicRecord.Magic == RTC_PANIC_MAGIC)
     {

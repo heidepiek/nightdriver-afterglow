@@ -87,7 +87,7 @@ class PatternSubscribers : public EffectWithId<PatternSubscribers>
 
     void UpdateSubscribers()
     {
-        if (!nd_network::IsWiFiConnected())
+        if (!nd_network::IsNetworkConnected())
         {
             debugW("Skipping Subscriber update, waiting for WiFi...");
             return;

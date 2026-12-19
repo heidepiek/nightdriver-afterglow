@@ -161,9 +161,11 @@
 #if ENABLE_OTA
 #include <ArduinoOTA.h>
 #endif
+#include <esp_app_desc.h>
 #if ENABLE_ESPNOW
 #include <esp_now.h>
 #endif
+#include <esp_ota_ops.h>
 #include <exception>
 #include <IPAddress.h>
 #if USE_M5
@@ -286,6 +288,10 @@ void PrintOutputHeader()
     debugI("Version %u: Wifi SSID: \"%s\" - ESP32 Free Memory: %lu, PSRAM:%lu, PSRAM Free: %lu",
             (unsigned int)FLASH_VERSION, cszSSID, (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getPsramSize(), (unsigned long)ESP.getFreePsram());
     debugI("ESP32 Clock Freq : %lu MHz", (unsigned long)ESP.getCpuFreqMHz());
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    debugI("App Partition    : %s, ELF SHA256: %s",
+           running ? running->label : "unknown",
+           esp_app_get_elf_sha256_str());
 }
 
 // PanicAt
@@ -712,7 +718,7 @@ void loop()
         #endif
 
         #if ENABLE_OTA
-            if (nd_network::IsWiFiConnected())
+            if (nd_network::IsNetworkConnected())
                 ArduinoOTA.handle();
         #endif
 
@@ -733,7 +739,7 @@ void loop()
                 strOutput.reserve(240);
 
                 #if ENABLE_WIFI
-                    strOutput += str_sprintf("WiFi: %s, MAC: %s, IP: %s ", nd_network::WLtoString(nd_network::GetWiFiStatus()), nd_network::GetMacAddress(":").c_str(), nd_network::GetWiFiLocalIP().c_str());
+                    strOutput += str_sprintf("WiFi: %s, MAC: %s, IP: %s ", nd_network::WLtoString(nd_network::GetWiFiStatus()), nd_network::GetMacAddress(":").c_str(), nd_network::GetLocalIP().c_str());
                 #endif
 
                 strOutput += str_sprintf("Mem: %zu, LargestBlk: %zu, PSRAM Free: %zu/%zu, ", (size_t)ESP.getFreeHeap(), (size_t)ESP.getMaxAllocHeap(), (size_t)ESP.getFreePsram(), (size_t)ESP.getPsramSize());
