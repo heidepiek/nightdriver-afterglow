@@ -367,12 +367,12 @@ namespace nd_network
 
     // WiFi-Specific Implementations
 
-    bool IsWiFiConnected() { return IsEthernetConnected() || WiFi.isConnected(); }
+    bool IsNetworkConnected() { return IsEthernetConnected() || WiFi.isConnected(); }
     int  GetWiFiStatus()    { return (int)WiFi.status(); }
     int  GetWiFiRSSI()      { return WiFi.RSSI(); }
     void SetWiFiModeSTA()   { SafeWiFi::mode(WIFI_STA); }
 
-    String GetWiFiLocalIP() { return IsEthernetConnected() ? GetEthernetLocalIP() : WiFi.localIP().toString(); }
+    String GetLocalIP() { return IsEthernetConnected() ? GetEthernetLocalIP() : WiFi.localIP().toString(); }
     bool StartSoftAP(const String& ssid) { return SafeWiFi::softAP(ssid.c_str()); }
     int ScanNetworks() { return SafeWiFi::scanNetworks(); }
 
@@ -763,7 +763,7 @@ namespace nd_network
     #if ENABLE_NTP
         void UpdateNTPTime()
         {
-            if (nd_network::IsWiFiConnected())
+            if (nd_network::IsNetworkConnected())
             {
                 if (!NTPTimeClient::HasClockBeenSet())
                 {
@@ -1036,7 +1036,7 @@ namespace nd_network
             }
 
 
-            if (!g_ptrSystem->HasNetworkReader() || !IsWiFiConnected())
+            if (!g_ptrSystem->HasNetworkReader() || !IsNetworkConnected())
             {
                 notifyWait = pdMS_TO_TICKS(1000);
                 continue;
@@ -1205,13 +1205,13 @@ namespace nd_network
 
     // Stub WiFi Implementations (Enabled-independent API)
 
-    bool IsWiFiConnected() { return false; }
+    bool IsNetworkConnected() { return false; }
     bool IsEthernetConnected() { return false; }
     int  GetWiFiStatus()    { return 0; }
     int  GetWiFiRSSI()      { return 0; }
     void SetWiFiModeSTA()   {}
 
-    String GetWiFiLocalIP() { return "0.0.0.0"; }
+    String GetLocalIP() { return "0.0.0.0"; }
     String GetEthernetLocalIP() { return "0.0.0.0"; }
 
     bool GetWiFiHostByName(const char *, IPAddress &) { return false; }
@@ -1448,7 +1448,7 @@ void IRAM_ATTR SocketServerTaskEntry(void *)
 {
     for (;;)
     {
-        if (nd_network::IsWiFiConnected())
+        if (nd_network::IsNetworkConnected())
         {
             auto &socketServer = g_ptrSystem->GetSocketServer();
 
@@ -1579,7 +1579,7 @@ void IRAM_ATTR ColorDataTaskEntry(void *)
 
     for (;;)
     {
-        while (!nd_network::IsWiFiConnected())
+        while (!nd_network::IsNetworkConnected())
             delay(250);
 
         if (!_viewer.begin())

@@ -578,7 +578,7 @@ public:
 
         // Periodically refetch the stock data from the server
 
-        if (nd_network::IsWiFiConnected())
+        if (nd_network::IsNetworkConnected())
         {
             if (std::chrono::system_clock::now() >= nextFetch)
             {

@@ -458,7 +458,7 @@ class PatternWeather : public EffectWithId<PatternWeather>
      */
     void DoUpdateWeather()
     {
-        if (!nd_network::IsWiFiConnected())
+        if (!nd_network::IsNetworkConnected())
         {
             debugW("WiFi not connected, skipping Weather update.");
             return;

@@ -293,7 +293,7 @@ void IRAM_ATTR DrawLoopTaskEntry(void *)
 
         graphics->PrepareFrame();
 
-        if (nd_network::IsWiFiConnected())
+        if (nd_network::IsNetworkConnected())
             wifiPixelsDrawn = WiFiDraw();
 
         // If we didn't draw now, and it's been a while since we did, and we have at least one local effect, then draw the local effect instead
