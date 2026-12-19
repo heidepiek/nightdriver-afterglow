@@ -233,18 +233,18 @@ Visual effects in NightDriver were originally designed around either a single 1D
 
 ## 8. Board Profiles & LightCrafter-16 Integration
 
-### 8.1 The LightCrafter-16 Configuration Dilemma
-Currently, `custom_ld16.in_` specifies:
+### 8.1 The LightCrafter-16 Configuration Evolution
+The legacy `custom_ld16.in_` scratch file specified 16 separate preprocessor macros:
 ```ini
 -DLED_PIN0=47
 -DLED_PIN1=21
 ...
 -DLED_PIN15=48
 ```
-This requires 16 separate preprocessor macros that fragment the compile cache and hit legacy channel ceilings.
+This fragmented the compile cache and hit legacy channel ceilings. **`custom_lightcrafter16.in_`** now uses Tier 1 (`-DLED_PINS=...`) directly.
 
 ### 8.2 Three Evolutionary Tiers for Board Config:
-1. **Tier 1 (Immediate / Macro Cleanup):** Use `-DLED_PINS=47,21,14,9,8,16,15,7,1,2,42,41,40,39,38,48`.
+1. **Tier 1 (Immediate / Macro Cleanup — Adopted):** Use `-DLED_PINS=47,21,14,9,8,16,15,7,1,2,42,41,40,39,38,48`.
    - Supported today in `src/deviceconfig.cpp` (`constexpr int defaultPins[] = { LED_PINS };`).
    - Reduces 16 compiler flags to a single array definition.
 2. **Tier 2 (Board Profiles in C++):**
@@ -255,4 +255,4 @@ This requires 16 separate preprocessor macros that fragment the compile cache an
    - Ship board presets as `/device.cfg` JSON templates in `data/boards/` or flash via Web UI / REST API.
 
 ### 8.3 Hardware Bootstrap Note: LightCrafter-16 GPIO 3
-LightCrafter-16 routes LED 0 (GPIO 47) and LED 15 (GPIO 48) through a 74HC4066 analog multiplexer controlled by `WIZ_RESET_PIN` (GPIO 3). On boot, GPIO 3 must be driven `HIGH` before initializing FastLED, or channels 0 and 15 remain electrically disconnected.
+On the **Rev C** schematic (`docs/16ch_led_strip_driver.pdf`, 2026-01-03), `U5` (`74LV4066PW,118`, gated by `WIZ580_nRST` on `GPIO 3`) isolates `VBUS_DET` (`IO0`), `WIZ580_nINT` (`IO45`), and `RS485_DE` (`IO46`)—while `LED0` (`IO47`) and `LED15` (`IO48`) drive `U7`/`U8` directly. On builds with `ENABLE_ETH=1`, `ETH.begin()` manages `ETH_PHY_RST=3`; non-Ethernet builds that need the muxed lines should drive `GPIO 3` HIGH under a board-specific guard (`-DCONTROLLER_LIGHTCRAFTER16=1`).

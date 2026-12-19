@@ -5,10 +5,15 @@
 * [ ] Implement isometric Q*bert arcade simulation on 271-pixel hex grid (per [docs/qbert.md](qbert.md)).
 
 ## 2. Hardware Bring-up & Multi-Channel
-* [ ] **LightCrafter-16 Bring-up**: When 80A hardware is on the bench, apply [docs/ws281xgfx_16channels.patch](ws281xgfx_16channels.patch), enable `custom_ld16.in_`, and verify GPIO 3 / `WIZ_RESET_PIN` bootstrap behavior across all 16 channels.
+* [x] **LightCrafter-16 Bring-up**: Added `custom_lightcrafter16.in_` (symlinked to `custom_lightcrafter16.ini`) using `-DLED_PINS=...` via FastLED's Channels API (no `ws281xgfx_16channels.patch` needed). Verified 8MB Octal PSRAM, all 16 channels registered, and live strip output on Rev B bench hardware.
 * [x] **Waveshare ESP32-S3-RGB-Matrix** (`ws_s3_hub75-64x64`): Complete esp-hub75 bring-up once the RMA board arrives.
 * [x] **Memory type check**: Verified `dev_ws_s3_hub75` memory type (`opi_opi`) against schematic (ESP32-S3-WROOM-2-N32R16V has 32MB Octal Flash & 16MB Octal PSRAM). Updated comments in `platformio.ini`.
-* [ ] **Hardware Ethernet Support** LightCrafter16, some GledOPTO, and several waveshare boards have hardware ethernet. Streaming data (both direction), our console telnet server, REST, and web interface over copper seems like reasonable things to support.
+* [x] **Hardware Ethernet Support**: Implemented reusable `ENABLE_ETH=1` support in `nd_network` using Arduino-ESP32's native `ETH.h` (`ETH_PHY_W5500`) and standard `ETH_PHY_*` macros. Verified DHCP over copper on LightCrafter-16 (`192.168.2.27` with Wi-Fi disconnected). Ready to reuse for GLEDOPTO and Waveshare Ethernet boards.
+* [ ] **Rename `GetWiFiLocalIP()` / `IsWiFiConnected()`**: Now that wired Ethernet is supported, rename these (or add honest `GetLocalIP()` / `IsNetworkConnected()` primary APIs) across `src/` and `include/effects/`.
+* [ ] **Persistent Display Rotation Setting**: Persist software display rotation (e.g., `rotate 180`) in `DeviceConfig` / settings so inverted/flipped matrices survive power flickers without needing telnet.
+* [ ] **LightCrafter-16 IR & `WIZ_RESET_PIN` Gating**: When `ENABLE_ETH=0` on LightCrafter-16 (or before Ethernet init), verify whether `IO3` (`WIZ_RESET_PIN`) needs a board-gated pulse (`-DCONTROLLER_LIGHTCRAFTER16=1`) to release the `U5` (`74LV4066PW,118`) mux for `IR`/`VBUS_DET`/`WIZ580_nINT`/`RS485_DE`.
+* [x] **LightCrafter-16 Power Telemetry (`VMES`/`IMES`)**: Implemented in `SystemHardwareHub` (decoupled from I2C via `HAS_I2C_BUS`) returning `std::optional<float>` from `GetBusVoltage()` / `GetBusCurrent()`. Uses verified `10k/1.43k` (`VMES`) and `5.1k/10k` (`IMES`, `ACS770xCB-100U-PFF`) dividers with boot auto-zeroing (`[280, 380] mV` window). Verified on Rev B bench hardware up to 4.8 A.
+* [ ] **DDP vs Color Server / `LEDS_AS_MATRIX`**: Decide whether a lightweight DDP UDP receiver sidecar near `src/socketserver.cpp` is worth maintaining (vs directing users to WLED), and retire/resolve any leftover `LEDS_AS_MATRIX` notes.
 
 ## 3. Effects Modernization & Engine Optimization
 * [x] **PatternCyclicCA (Scrubbed)**: Retired from active roadmap. Boundary absorption on low-res matrices collapses spiral rotors into diagonal wipes; code preserved in git history.

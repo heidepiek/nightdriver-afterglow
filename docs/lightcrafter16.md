@@ -1,4 +1,13 @@
 
+> **Schematic Verification (Rev C, `docs/16ch_led_strip_driver.pdf`, 2026-01-03):**
+> - Module: `ESP32-S3-WROOM-1-N8R8` (8MB Quad flash, 8MB Octal PSRAM; `qio_opi`).
+> - All 16 LED pins match: `47,21,14,9,8,16,15,7,1,2,42,41,40,39,38,48` (`S0`..`S15`).
+> - **Mux correction (`U5`, `74LV4066PW,118`, gated by `WIZ580_nRST` on `IO3`):** On Rev C, `S0` (`IO47`) and `S15` (`IO48`) go **directly** to `U7`/`U8` (and `U6`). `U5` actually gates `VBUS_DET` → `IO0` (`U5B`), `WIZ580_nINT` → `IO45` (`U5C`), and `RS485_DE` → `IO46` (`U5D`). Still verify **Rev B** bench hardware separately when checking `IO3` behavior.
+> - **Onboard LEDs:** `D3` (`+5V`) and `D4` (`+3.3V`) are power-rail indicator LEDs. There is no onboard WS2812 pixel on Rev B (verified visually) or Rev C; `U6` (`SN74LVC1T45DBV`) buffers `LED_3V3_SIG_S0` out to the 3-pin debug connector `J17` (and `J28` pin 1) on `VDBG_LED` (USB-powered, requires an external strip).
+> - **WIZ850io (W5500):** `RST=3`, `CS=10`, `MOSI=11`, `CLK=12`, `MISO=13`, `INT=45` (via `U5C`).
+> - **Other peripherals:** `IRDA_RX=4`, `VMES=5` (`ADC1_CH4`), `IMES=6` (`ADC1_CH5`), `UART1_TX=17`, `UART1_RX=18`, `RS485_DE=46` (via `U5D`).
+> - *Note:* The original bring-up chat notes below are kept for history and are superseded wherever they say `S0`/`S15` (`IO47`/`IO48`) pass through `U5` or describe an onboard addressable debug pixel. Rev B `U5` mux wiring has not been independently traced from a schematic.
+
 ### 0.  LED0 and LED15 are not working!
 
 I'm really glad I could help you dodge those hidden obstacles! That IO0/IO46 multiplexer trick is exactly the kind of hardware "gotcha" that can turn a fun software evening into a debugging nightmare if you don't know it's there.

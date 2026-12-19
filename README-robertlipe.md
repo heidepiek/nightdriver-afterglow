@@ -4,7 +4,7 @@ This file documents the custom reliability, diagnostic, and performance improvem
 
 (This file is extensively AI generated. #sorrynotsorry.)
 
-*Last Updated: November 26, 2026*
+*Last Updated: December 18, 2026*
 
 ---
 
@@ -302,3 +302,29 @@ com/products/aaelectronics/yulc-yes-a-usb-c-led-controller/) for a high-quality 
 - **Hardware**: The 271-pixel hexagon effects were developed against custom 3D-printed serpentine WS2812B panels.
 - **Credit**: A massive thanks to Kane Harrison at EvilutionLtd for manufacturing these niche displays. You can find these
 panels [on Etsy](https://www.etsy.com/listing/1482072552/addressable-ws2812b-led-hex-panel-271).
+
+---
+
+## 🆕 December 2026 Highlights
+
+### 1. Arduino 4 / ESP-IDF 6 Core Upgrade (PR #99)
+- **Framework Leap**: Upgraded to `framework-arduinoespressif32 @ 4.0.0` / `framework-arduinoespressif32-libs @ 6.1.1` (ESP-IDF 6), keeping C++26, modern tooling, and new silicon targets ready out of the box.
+
+### 2. Early ESP32-S31 Silicon Support (`custom_s31.in_`)
+- **Leading Edge**: Added board configuration for the Waiken-Smart ESP32-S31 CB V1.1 (`esp32-s31-coreboard-1`, dual-core RISC-V @ 320 MHz, 16MB flash / 16MB PSRAM), mapping its WS2812B, ES8389 audio codec, I2C, SDMMC, touch, and console peripherals.
+
+### 3. LightCrafter-16 Bring-up & Reusable W5500 Ethernet
+- **16-Channel Bring-up**: Added `custom_lightcrafter16.in_` (`ESP32-S3-WROOM-1-N8R8`, `qio_opi`, 8MB flash / 8MB Octal PSRAM) driving all 16 channels via `-DLED_PINS=...` and FastLED's Channels API without any `LED_PIN0..15` macro sprawl.
+- **Power Telemetry (`BusV` / `BusI` / `BusW`)**: Decoupled `SystemHardwareHub` from I2C (`HAS_I2C_BUS`) and added `std::optional<float>` `GetBusVoltage()` / `GetBusCurrent()` readers for `CONTROLLER_LIGHTCRAFTER16`, using the verified `10k/1.43k` (`VMES`) and `5.1k/10k` (`IMES`, `ACS770xCB-100U-PFF`) resistor dividers with boot auto-zeroing (with safe `[280, 380] mV` acceptance window) and bench-verified accuracy up to 4.8 A. Labeled FastLED's software figure `(Est.) LED Watts` to distinguish it from measured bus power.
+- **Reusable Wired Ethernet (`ENABLE_ETH=1`)**: Added minimal, board-agnostic Ethernet support in `nd_network` built directly on Arduino-ESP32's native `ETH.h` (`ETH_PHY_W5500`) and standard `ETH_PHY_*` macros—paving the way for future GLEDOPTO and Waveshare Ethernet boards with zero per-board C++ code.
+
+### 4. Networking, Socket & UI Polish (PRs #108–#110)
+- **Socket Server Hardening**: Throttled telemetry responses to 1 Hz, enabled `TCP_NODELAY`, and enhanced socket diagnostics (PR #109).
+- **Diagnostics & CLI Control**: Properly decoded `WS_EVT_ERROR` codes and wired up the `--set-brightness` CLI flag (PR #110).
+- **Channels & Preview Fixes**: Two-phase pin validation in `WS281xGFX` so rejected SPI strips don't poison valid data pins; true offset/length rendering in the React `CanvasPreview`; 1D/matrix effect bounds hardening and `NUM_LEDS` eradication completed across remaining core paths.
+
+### 5. Core Stability, Time & Windows CI (PRs #104, #107, #111, #112)
+- **Stability & Time**: Stepped system time on initial NTP sync to unblock RTC sync, added `rtc` CLI command, guarded redundant HUB75 `SetBrightness` bitplane updates, centered `PatternPinwheel` on non-square matrices, and fixed `SmoothFireEffect` spark indexing.
+- **CLI Safety**: Replaced `atoi` with strict `std::from_chars` / `ParseInt`, enforced full-token parsing in `DoGpio`, and eliminated `%.*s` format hazards via `cli_print` fold expressions and `funopen` streaming.
+- **Partition Hygiene**: Enlarged 4MB OTA app partitions and raised `yulc` `POWER_LIMIT_MW` to 10W (2A @ 5V) for FastLED 3.10's power budget.
+- **Windows CI Speedups**: Isolated Windows PlatformIO `penv` from cache, added object caching, and configured Defender exclusions for faster CI runs.

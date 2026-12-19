@@ -23,7 +23,7 @@ struct ThermalMetrics
     bool valid;
 };
 
-#if WAVESHARE_ESP32_S3_RGB_MATRIX || MATRIX_S3 || CONTROLLER_TYPE_WAVESHARE_MATRIX_S3
+#if WAVESHARE_ESP32_S3_RGB_MATRIX || MATRIX_S3 || CONTROLLER_TYPE_WAVESHARE_MATRIX_S3 || CONTROLLER_LIGHTCRAFTER16
 #define HAS_SYSTEM_HARDWARE_HUB 1
 #else
 #define HAS_SYSTEM_HARDWARE_HUB 0
@@ -41,6 +41,10 @@ class SystemHardwareHub
 
     InertialMetrics GetInertial() const;
     ThermalMetrics GetThermal() const;
+
+    // Power telemetry (boards with voltage/current sense ADCs)
+    std::optional<float> GetBusVoltage() const;
+    std::optional<float> GetBusCurrent() const;
 
     // Real-Time Clock (PCF85063) operations
     bool ReadRTC(struct tm &timeinfo);
@@ -85,6 +89,11 @@ class SystemHardwareHub
 
     uint64_t last_fast_tick = 0;
     uint64_t last_slow_tick = 0;
+    uint64_t last_power_tick = 0;
+
+    bool power_sense_initialized = false;
+    std::optional<float> cached_bus_voltage;
+    std::optional<float> cached_bus_current;
 
     bool config_loaded = false;
     bool auto_orientation_enabled = true;
@@ -111,6 +120,7 @@ class SystemHardwareHub
     void ConfigureSensorRegisters();
     void ProcessClimateState(uint64_t now);
     void EvaluateThermalMetrics(uint64_t now, std::optional<float> current_ambient);
+    void PollPower();
 };
 #else
 class SystemHardwareHub
@@ -127,6 +137,9 @@ class SystemHardwareHub
 
     InertialMetrics GetInertial() const { return {}; }
     ThermalMetrics GetThermal() const { return {}; }
+
+    std::optional<float> GetBusVoltage() const { return std::nullopt; }
+    std::optional<float> GetBusCurrent() const { return std::nullopt; }
 
     bool ReadRTC(struct tm &) { return false; }
     bool WriteRTC(const struct tm &) { return false; }

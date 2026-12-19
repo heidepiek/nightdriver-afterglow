@@ -3,6 +3,7 @@
 
 #if HAS_SYSTEM_HARDWARE_HUB
 
+#include <Arduino.h>
 #include <ctime>
 #include <esp_log.h>
 #include <esp_timer.h>
@@ -54,6 +55,29 @@
         #define I2C_SCL_PIN 12
     #endif
     #define HAS_QMI8658
+#elif defined(CONTROLLER_LIGHTCRAFTER16)
+    // Lightcrafter16 / 16ch LED Strip Driver (Stephan Electronics SàRL).
+    // No I2C bus; power telemetry is read via ADC1.
+    #define HAS_POWER_SENSE
+    #define VOLTAGE_SENSE_PIN 5 // VMES (ADC1_CH4): 24V->3.00V, 12V->1.50V, 5V->0.63V
+    #define CURRENT_SENSE_PIN 6 // IMES (ADC1_CH5): ACS770xCB-100U-PFF
+    // VMES (ADC1_CH4): 10k / 1.43k resistor divider (11.43 / 1.43 ~= 7.993).
+    constexpr float kVoltageDividerRatio = 11.43f / 1.43f;
+    // IMES (ADC1_CH5): ACS770xCB-100U-PFF (5V nominal: 0.5V quiescent, 40 mV/A)
+    // through a 5.1k / 10k resistor divider (15.1 / 10.0 = 1.51 -> ~331 mV zero,
+    // ~26.49 mV/A at IO6, matching bench measurement of 26.51 mV/A).
+    constexpr float kCurrentDividerRatio = 15.1f / 10.0f;
+    constexpr float kCurrentZeroVolts = 0.5f;
+    constexpr float kCurrentVoltsPerAmp = 0.040f;
+    constexpr float kCurrentZeroMinPinMv = 280.0f;
+    constexpr float kCurrentZeroMaxPinMv = 380.0f;
+    static float s_current_zero_volts = kCurrentZeroVolts;
+#endif
+
+#if defined(I2C_SDA_PIN) && defined(I2C_SCL_PIN)
+    #define HAS_I2C_BUS 1
+#else
+    #define HAS_I2C_BUS 0
 #endif
 
 // --- Sensor Silicon Register Maps & Defaults ---
@@ -86,68 +110,121 @@ SystemHardwareHub &SystemHardwareHub::Instance()
 
 bool SystemHardwareHub::Begin()
 {
+    bool ok = false;
+
+#if HAS_I2C_BUS
     if (bus_handle)
-        return true;
-
-    // 1. Fire up the physical master I2C bus config
-    i2c_master_bus_config_t bus_config = {.i2c_port = I2C_NUM_0,
-                                          .sda_io_num = PIN_SDA,
-                                          .scl_io_num = PIN_SCL,
-                                          .clk_source = I2C_CLK_SRC_DEFAULT,
-                                          .glitch_ignore_cnt = 7,
-                                          .flags = {.enable_internal_pullup = 1}};
-    if (i2c_new_master_bus(&bus_config, &bus_handle) != ESP_OK)
     {
-        bus_handle = nullptr;
-        debugE("I2C: failed to create master bus on SDA:%d SCL:%d", I2C_SDA_PIN, I2C_SCL_PIN);
-        return false;
-    }
-
-    ScanI2CBus();
-
-    // 2. Attach the primary structural IMU target
-    sensor_handle = AddDevice(SENSOR_ADDR);
-    if (!sensor_handle)
-        debugE("I2C: failed to add IMU device at 0x%02X", SENSOR_ADDR);
-
-#if defined(CLIMATE_ADDR)
-    climate_handle = AddDevice(CLIMATE_ADDR);
-    if (!climate_handle)
-        debugE("I2C: failed to add climate sensor at 0x%02X", CLIMATE_ADDR);
-#endif
-
-#if defined(RTC_ADDR)
-    rtc_handle = AddDevice(RTC_ADDR);
-    if (!rtc_handle)
-    {
-        debugE("I2C: failed to add RTC device at 0x%02X", RTC_ADDR);
+        ok = true;
     }
     else
     {
-        SyncSystemTimeFromRTC();
+        // 1. Fire up the physical master I2C bus config
+        i2c_master_bus_config_t bus_config = {.i2c_port = I2C_NUM_0,
+                                              .sda_io_num = PIN_SDA,
+                                              .scl_io_num = PIN_SCL,
+                                              .clk_source = I2C_CLK_SRC_DEFAULT,
+                                              .glitch_ignore_cnt = 7,
+                                              .flags = {.enable_internal_pullup = 1}};
+        if (i2c_new_master_bus(&bus_config, &bus_handle) != ESP_OK)
+        {
+            bus_handle = nullptr;
+            debugE("I2C: failed to create master bus on SDA:%d SCL:%d", I2C_SDA_PIN, I2C_SCL_PIN);
+        }
+        else
+        {
+            ScanI2CBus();
+
+            // 2. Attach the primary structural IMU target
+            sensor_handle = AddDevice(SENSOR_ADDR);
+            if (!sensor_handle)
+                debugE("I2C: failed to add IMU device at 0x%02X", SENSOR_ADDR);
+
+#if defined(CLIMATE_ADDR)
+            climate_handle = AddDevice(CLIMATE_ADDR);
+            if (!climate_handle)
+                debugE("I2C: failed to add climate sensor at 0x%02X", CLIMATE_ADDR);
+#endif
+
+#if defined(RTC_ADDR)
+            rtc_handle = AddDevice(RTC_ADDR);
+            if (!rtc_handle)
+            {
+                debugE("I2C: failed to add RTC device at 0x%02X", RTC_ADDR);
+            }
+            else
+            {
+                SyncSystemTimeFromRTC();
+            }
+#endif
+
+            ConfigureSensorRegisters();
+            ok = true;
+        }
     }
 #endif
 
-    ConfigureSensorRegisters();
+#if defined(HAS_POWER_SENSE)
+    if (!power_sense_initialized)
+    {
+        // First read attaches each GPIO to the ADC peripheral in Arduino-ESP32 3/4,
+        // avoiding "__analogChannelConfig(): Pin is not configured as analog channel".
+        (void)analogReadMilliVolts(VOLTAGE_SENSE_PIN);
+        (void)analogReadMilliVolts(CURRENT_SENSE_PIN);
+        analogSetPinAttenuation(VOLTAGE_SENSE_PIN, ADC_11db);
+        analogSetPinAttenuation(CURRENT_SENSE_PIN, ADC_11db);
 
-    if (g_ptrSystem && g_ptrSystem->HasDeviceConfig())
+        // Auto-zero the ACS770 quiescent offset at boot (before LEDs draw load).
+        // Reject readings outside [280, 380] mV so booting unpowered (USB-only)
+        // or under a heavy load falls back to the nominal datasheet zero.
+        constexpr int kZeroSamples = 8;
+        float imes_sum_mv = 0.0f;
+        for (int i = 0; i < kZeroSamples; ++i)
+        {
+            imes_sum_mv += static_cast<float>(analogReadMilliVolts(CURRENT_SENSE_PIN));
+        }
+        const float imes_zero_mv = imes_sum_mv / static_cast<float>(kZeroSamples);
+        if (imes_zero_mv >= kCurrentZeroMinPinMv && imes_zero_mv <= kCurrentZeroMaxPinMv)
+        {
+            s_current_zero_volts = (imes_zero_mv / 1000.0f) * kCurrentDividerRatio;
+            debugI("Power: auto-zeroed IMES at %.1f mV (%.3f V sensor)", imes_zero_mv, s_current_zero_volts);
+        }
+        else
+        {
+            s_current_zero_volts = kCurrentZeroVolts;
+            debugI("Power: IMES boot reading %.1f mV out of zero window; using nominal %.3f V",
+                   imes_zero_mv, s_current_zero_volts);
+        }
+
+        power_sense_initialized = true;
+        PollPower();
+    }
+    ok = true;
+#endif
+
+    if (ok && !config_loaded && g_ptrSystem && g_ptrSystem->HasDeviceConfig())
     {
         auto_orientation_enabled = g_ptrSystem->GetDeviceConfig().GetAutoOrientation();
         tap_detection_enabled = g_ptrSystem->GetDeviceConfig().GetTapDetection();
         config_loaded = true;
     }
 
-    return true;
+    return ok;
 }
 
 i2c_master_bus_handle_t SystemHardwareHub::GetI2CBus()
 {
+#if HAS_I2C_BUS
     return Begin() ? bus_handle : nullptr;
+#else
+    return nullptr;
+#endif
 }
 
 i2c_master_dev_handle_t SystemHardwareHub::AddDevice(uint8_t address, uint32_t sclSpeedHz)
 {
-    if (!Begin())
+#if HAS_I2C_BUS
+    if (!Begin() || !bus_handle)
         return nullptr;
 
     i2c_device_config_t dev_config = {.dev_addr_length = I2C_ADDR_BIT_LEN_7,
@@ -162,10 +239,16 @@ i2c_master_dev_handle_t SystemHardwareHub::AddDevice(uint8_t address, uint32_t s
     if (i2c_master_bus_add_device(bus_handle, &dev_config, &device) != ESP_OK)
         return nullptr;
     return device;
+#else
+    (void)address;
+    (void)sclSpeedHz;
+    return nullptr;
+#endif
 }
 
 void SystemHardwareHub::ScanI2CBus()
 {
+#if HAS_I2C_BUS
     int found = 0;
     for (uint8_t address = 0x08; address < 0x78; ++address)
     {
@@ -177,6 +260,7 @@ void SystemHardwareHub::ScanI2CBus()
     }
     if (!found)
         debugW("I2C: no devices found on SDA:%d SCL:%d", I2C_SDA_PIN, I2C_SCL_PIN);
+#endif
 }
 
 void SystemHardwareHub::ConfigureSensorRegisters()
@@ -228,10 +312,40 @@ void SystemHardwareHub::Tick()
 
     // Non-blocking asynchronous climate state machine
     ProcessClimateState(now);
+
+#if defined(HAS_POWER_SENSE)
+    // Power telemetry at ~10Hz (100ms)
+    if (now - last_power_tick >= 100000)
+    {
+        last_power_tick = now;
+        PollPower();
+    }
+#endif
+}
+
+void SystemHardwareHub::PollPower()
+{
+#if defined(HAS_POWER_SENSE)
+    if (!power_sense_initialized)
+        return;
+
+    const float vmes_volts = static_cast<float>(analogReadMilliVolts(VOLTAGE_SENSE_PIN)) / 1000.0f;
+    const float bus_voltage = vmes_volts * kVoltageDividerRatio;
+
+    const float imes_volts = static_cast<float>(analogReadMilliVolts(CURRENT_SENSE_PIN)) / 1000.0f;
+    const float sensor_volts = imes_volts * kCurrentDividerRatio;
+    const float raw_current = (sensor_volts - s_current_zero_volts) / kCurrentVoltsPerAmp;
+    const float bus_current = raw_current > 0.0f ? raw_current : 0.0f;
+
+    std::lock_guard<std::mutex> lock(cache_mutex);
+    cached_bus_voltage = bus_voltage;
+    cached_bus_current = bus_current;
+#endif
 }
 
 void SystemHardwareHub::PollInertial()
 {
+#if defined(HAS_QMI8658) || defined(HAS_LIS3DH)
     if (!sensor_handle)
         return;
 
@@ -314,6 +428,7 @@ void SystemHardwareHub::PollInertial()
             }
         }
     }
+#endif
 }
 
 void SystemHardwareHub::ApplyRotation(uint8_t rotation)
@@ -501,6 +616,26 @@ ThermalMetrics SystemHardwareHub::GetThermal() const
 {
     std::lock_guard<std::mutex> lock(cache_mutex);
     return cached_thermal;
+}
+
+std::optional<float> SystemHardwareHub::GetBusVoltage() const
+{
+#if defined(HAS_POWER_SENSE)
+    std::lock_guard<std::mutex> lock(cache_mutex);
+    return cached_bus_voltage;
+#else
+    return std::nullopt;
+#endif
+}
+
+std::optional<float> SystemHardwareHub::GetBusCurrent() const
+{
+#if defined(HAS_POWER_SENSE)
+    std::lock_guard<std::mutex> lock(cache_mutex);
+    return cached_bus_current;
+#else
+    return std::nullopt;
+#endif
 }
 
 namespace

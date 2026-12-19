@@ -283,6 +283,10 @@ extern std::mutex g_buffer_mutex;
     #define ENABLE_AUDIO            0
 #endif
 
+#ifndef ENABLE_ETH
+    #define ENABLE_ETH              0
+#endif
+
 // Check for nonsensical network configurations
 #if !ENABLE_WIFI
     #if defined(ENABLE_WEBSERVER) && ENABLE_WEBSERVER
