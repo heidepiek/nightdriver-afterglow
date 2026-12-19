@@ -38,6 +38,9 @@
 #if ENABLE_WIFI
     #include <algorithm>
     #include <ArduinoOTA.h>
+    #if ENABLE_ETH
+        #include <ETH.h>
+    #endif
     #include <iterator>
     #include <memory>
     #include <nvs.h>
@@ -90,6 +93,8 @@ namespace nd_network
 {
     // Private State
     static std::atomic<bool> l_bWifiDriverReady{false};
+    static std::atomic<bool> l_bEthStarted{false};
+    static std::atomic<bool> l_bEthHasIP{false};
     static std::atomic<bool> l_servicesStarted{false};
     static std::atomic<bool> g_bRebootRequested{false};
     static std::atomic<unsigned long> g_ulRebootAtMillis{0};
@@ -289,14 +294,85 @@ namespace nd_network
         }
     }
 
+    // Ethernet Support (boards define standard Arduino-ESP32 ETH_PHY_* macros)
+
+#if ENABLE_ETH
+    bool IsEthernetConnected()
+    {
+        return l_bEthHasIP.load() && ETH.hasIP();
+    }
+
+    String GetEthernetLocalIP()
+    {
+        return ETH.localIP().toString();
+    }
+
+    static void InitEthernet()
+    {
+        if (l_bEthStarted.exchange(true))
+            return;
+
+        Network.onEvent([](arduino_event_id_t event, arduino_event_info_t info)
+        {
+            switch (event)
+            {
+                case ARDUINO_EVENT_ETH_START:
+                    debugI("ETH: Started (MAC: %s)", ETH.macAddress().c_str());
+                    ETH.setHostname(g_ptrSystem->GetDeviceConfig().GetHostname().c_str());
+                    break;
+                case ARDUINO_EVENT_ETH_CONNECTED:
+                    debugI("ETH: Link Up (%u Mbps, %s)", ETH.linkSpeed(), ETH.fullDuplex() ? "full-duplex" : "half-duplex");
+                    break;
+                case ARDUINO_EVENT_ETH_GOT_IP:
+                    l_bEthHasIP.store(true);
+                    debugI("ETH: Got IP %s (GW: %s, DNS: %s)",
+                           ETH.localIP().toString().c_str(),
+                           ETH.gatewayIP().toString().c_str(),
+                           ETH.dnsIP().toString().c_str());
+                    if (g_ptrSystem && g_ptrSystem->HasTaskManager())
+                        g_ptrSystem->GetTaskManager().NotifyNetworkThread();
+                    break;
+                case ARDUINO_EVENT_ETH_LOST_IP:
+                    l_bEthHasIP.store(false);
+                    debugW("ETH: Lost IP");
+                    break;
+                case ARDUINO_EVENT_ETH_DISCONNECTED:
+                    l_bEthHasIP.store(false);
+                    debugW("ETH: Link Down");
+                    break;
+                case ARDUINO_EVENT_ETH_STOP:
+                    l_bEthHasIP.store(false);
+                    debugI("ETH: Stopped");
+                    break;
+                default:
+                    break;
+            }
+        });
+
+#if defined(ETH_PHY_IRQ) && ETH_PHY_IRQ < 0
+        ETH.setPollPeriod(10);
+#endif
+        if (!ETH.begin())
+        {
+            debugE("ETH: ETH.begin() failed — check ETH_PHY_* pin configuration");
+            return;
+        }
+        debugI("ETH: Initialized");
+    }
+#else
+    bool IsEthernetConnected() { return false; }
+    String GetEthernetLocalIP() { return "0.0.0.0"; }
+    static void InitEthernet() {}
+#endif
+
     // WiFi-Specific Implementations
 
-    bool IsWiFiConnected() { return WiFi.isConnected(); }
+    bool IsWiFiConnected() { return IsEthernetConnected() || WiFi.isConnected(); }
     int  GetWiFiStatus()    { return (int)WiFi.status(); }
     int  GetWiFiRSSI()      { return WiFi.RSSI(); }
     void SetWiFiModeSTA()   { SafeWiFi::mode(WIFI_STA); }
 
-    String GetWiFiLocalIP() { return WiFi.localIP().toString(); }
+    String GetWiFiLocalIP() { return IsEthernetConnected() ? GetEthernetLocalIP() : WiFi.localIP().toString(); }
     bool StartSoftAP(const String& ssid) { return SafeWiFi::softAP(ssid.c_str()); }
     int ScanNetworks() { return SafeWiFi::scanNetworks(); }
 
@@ -853,6 +929,8 @@ namespace nd_network
     {
         static unsigned long lastConnected = millis();
 
+        InitEthernet();
+
         TickType_t notifyWait = 0;
         for (;;)
         {
@@ -878,7 +956,8 @@ namespace nd_network
             ulTaskNotifyTake(pdTRUE, notifyWait);
             EVERY_N_SECONDS(1)
             {
-                auto res = LoadAndConnectToWiFiWithPriority();
+                const bool ethConnected = IsEthernetConnected();
+                auto res = ethConnected ? WiFiConnectResult::Connected : LoadAndConnectToWiFiWithPriority();
                 if (g_resetWifiTimeout.exchange(false))
                 {
                     lastConnected = millis();
@@ -899,7 +978,12 @@ namespace nd_network
 
                         #if ENABLE_OTA
                             debugI("Publishing OTA...");
-                            SetupOTA(String(WiFi.getHostname()));
+                            #if ENABLE_ETH
+                                const String hostname = ethConnected ? String(ETH.getHostname()) : String(WiFi.getHostname());
+                            #else
+                                const String hostname = String(WiFi.getHostname());
+                            #endif
+                            SetupOTA(hostname);
                         #endif
 
                         #if ENABLE_NTP
@@ -952,7 +1036,7 @@ namespace nd_network
             }
 
 
-            if (!g_ptrSystem->HasNetworkReader() || !WiFi.isConnected())
+            if (!g_ptrSystem->HasNetworkReader() || !IsWiFiConnected())
             {
                 notifyWait = pdMS_TO_TICKS(1000);
                 continue;
@@ -1122,11 +1206,13 @@ namespace nd_network
     // Stub WiFi Implementations (Enabled-independent API)
 
     bool IsWiFiConnected() { return false; }
+    bool IsEthernetConnected() { return false; }
     int  GetWiFiStatus()    { return 0; }
     int  GetWiFiRSSI()      { return 0; }
     void SetWiFiModeSTA()   {}
 
     String GetWiFiLocalIP() { return "0.0.0.0"; }
+    String GetEthernetLocalIP() { return "0.0.0.0"; }
 
     bool GetWiFiHostByName(const char *, IPAddress &) { return false; }
 

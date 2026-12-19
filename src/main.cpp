@@ -740,7 +740,7 @@ void loop()
                 strOutput += str_sprintf("LED FPS: %lu ", (unsigned long)g_Values.FPS);
 
                 #if USE_WS281X
-                    strOutput += str_sprintf("LED Bright: %3.0lf%%%s, LED Watts: %lu, ",
+                    strOutput += str_sprintf("LED Bright: %3.0lf%%%s, (Est.) LED Watts: %lu, ",
                                              (double)g_Values.Brite,
                                              g_Values.ThermalThrottle < 255 ? " [THROTTLED]" : "",
                                              (unsigned long)g_Values.Watts);
@@ -787,6 +787,20 @@ void loop()
                 if (imu.valid)
                 {
                     strOutput += str_sprintf("IMU: [%.2f, %.2f, %.2f] ", imu.ax, imu.ay, imu.az);
+                }
+                const auto busVoltage = SystemHardwareHub::Instance().GetBusVoltage();
+                const auto busCurrent = SystemHardwareHub::Instance().GetBusCurrent();
+                if (busVoltage)
+                {
+                    strOutput += str_sprintf("BusV: %.2fV ", *busVoltage);
+                }
+                if (busCurrent)
+                {
+                    strOutput += str_sprintf("BusI: %.2fA ", *busCurrent);
+                }
+                if (busVoltage && busCurrent)
+                {
+                    strOutput += str_sprintf("BusW: %.2fW ", (*busVoltage) * (*busCurrent));
                 }
 
                 const auto& taskManager = g_ptrSystem->GetTaskManager();

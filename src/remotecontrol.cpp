@@ -277,6 +277,19 @@ public:
         if (xQueueReceive(_rx_queue, &rx_data, 0) == pdTRUE) {
             bool success = parseNecFrame(rx_data.received_symbols, rx_data.num_symbols, code, isRepeat);
 
+            if constexpr (DebugCodes)
+            {
+                if (!success && rx_data.num_symbols >= 2)
+                {
+                    debugI("IR raw frame rejected (%zu symbols): d0=%u(%u) d1=%u(%u) d2=%u(%u) d3=%u(%u)",
+                           rx_data.num_symbols,
+                           rx_data.received_symbols[0].duration0, rx_data.received_symbols[0].level0,
+                           rx_data.received_symbols[0].duration1, rx_data.received_symbols[0].level1,
+                           rx_data.received_symbols[1].duration0, rx_data.received_symbols[1].level0,
+                           rx_data.received_symbols[1].duration1, rx_data.received_symbols[1].level1);
+                }
+            }
+
             rmt_receive_config_t receive_config = {};
             receive_config.signal_range_min_ns = 1250;
             receive_config.signal_range_max_ns = 12000000;
@@ -345,8 +358,13 @@ RemoteControl::~RemoteControl() = default;
 // Starts the IR remote task and sets up the IR receiver
 
 bool RemoteControl::begin() {
-    debugW("Native Remote Control Decoding Started (RMT driver_ng)");
-    return _pImpl->begin();
+    if (!_pImpl->begin())
+    {
+        debugE("Native Remote Control Decoding FAILED to start on GPIO %d", IR_REMOTE_PIN);
+        return false;
+    }
+    debugW("Native Remote Control Decoding Started on GPIO %d (RMT driver_ng)", IR_REMOTE_PIN);
+    return true;
 }
 
 // end
