@@ -11,8 +11,9 @@
 ;   - Schematic in repo is Rev C (docs/16ch_led_strip_driver.pdf, 2026-01-03).
 ;   - Attached bench board is Rev B; verify U5 (74LV4066PW,118) mux behavior
 ;     with WIZ_RESET_PIN (IO3) on hardware (see docs/lightcrafter16.md).
-;   - U6 (SN74LVC1T45DBV) mirrors S0 (IO47) to the onboard debug LED, powered
-;     from USB (VUSB_DBG) so it works without the 24V/5V main strip rail.
+;   - U6 (SN74LVC1T45DBV) buffers S0 (IO47) to the 3-pin debug connector
+;     J17/J28 on USB power (VUSB_DBG) for an external test strip without the
+;     24V/5V main strip rail (no onboard WS2812 pixel on Rev B or Rev C).
 ;   - U7/U8 (SN74LVC8T245) shift all 16 channels to 5V on main +5V rail.
 ;   - https://moonmodules.org/MoonLight/reference/hardware/lightcrafter-16.html
 ;

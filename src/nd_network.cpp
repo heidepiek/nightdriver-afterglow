@@ -763,7 +763,7 @@ namespace nd_network
     #if ENABLE_NTP
         void UpdateNTPTime()
         {
-            if (WiFi.isConnected())
+            if (nd_network::IsWiFiConnected())
             {
                 if (!NTPTimeClient::HasClockBeenSet())
                 {
@@ -1448,7 +1448,7 @@ void IRAM_ATTR SocketServerTaskEntry(void *)
 {
     for (;;)
     {
-        if (WiFi.isConnected())
+        if (nd_network::IsWiFiConnected())
         {
             auto &socketServer = g_ptrSystem->GetSocketServer();
 
@@ -1579,7 +1579,7 @@ void IRAM_ATTR ColorDataTaskEntry(void *)
 
     for (;;)
     {
-        while (!WiFi.isConnected())
+        while (!nd_network::IsWiFiConnected())
             delay(250);
 
         if (!_viewer.begin())
