@@ -23,6 +23,8 @@ class PatternSMSquaresAndDots : public EffectWithId<PatternSMSquaresAndDots>
     {
     }
 
+    bool ShouldShowTitle() const override { return false; }
+
     void printSpr(int x, int y, int numSpr)
     {
         int hue = random8();
@@ -65,4 +67,5 @@ class PatternSMSquaresAndDots : public EffectWithId<PatternSMSquaresAndDots>
                      (random8(MATRIX_HEIGHT) % (MATRIX_HEIGHT / 3 + 1)) * 3, random8(2));
         }
     }
+    bool ShouldShowTitle() const { return false; }
 };
