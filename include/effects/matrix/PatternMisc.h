@@ -77,21 +77,22 @@ class PatternSunburst : public EffectWithId<PatternSunburst>
         uint8_t dim = beatsin8(2, 210, 250);
         g()->DimAll(dim);
 
-        for (int i = 2; i <= MATRIX_WIDTH / 2; i++)
+        constexpr int minDim = (MATRIX_WIDTH < MATRIX_HEIGHT) ? MATRIX_WIDTH : MATRIX_HEIGHT;
+        constexpr int maxRadius = minDim / 2;
+
+        for (int i = 2; i <= maxRadius; i++)
         {
-            CRGB color = g()->ColorFromCurrentPalette((i - 2) * (240 / (MATRIX_WIDTH / 2)));
+            CRGB color = g()->ColorFromCurrentPalette((i - 2) * (240 / maxRadius));
 
             // The LIB8TION library defines beatsin8, but this needed beatcos8 which did not exist, so I
             // added it to the graphics interface rathe than adding it to a custom version of lib8tion
 
-            uint8_t x = g()->beatcos8((17 - i) * 2, MATRIX_CENTER_X - i, MATRIX_CENTER_X + i);
-            uint8_t y = beatsin8((17 - i) * 2, MATRIX_CENTER_Y - i, MATRIX_CENTER_Y + i);
+            const uint8_t bpm = static_cast<uint8_t>((maxRadius - i + 1) * 2);
+            const uint8_t x = g()->beatcos8(bpm, MATRIX_CENTER_X - i, MATRIX_CENTER_X + i - 1);
+            const uint8_t y = beatsin8(bpm, MATRIX_CENTER_Y - i, MATRIX_CENTER_Y + i - 1);
 
             if (color.r != 0 || color.g != 0 || color.b != 0)
-            {
-                if (g()->isValidPixel(x,y))
-                    g()->setPixel(x, y, color);
-            }
+                g()->setPixel(x, y, color);
         }
     }
 };
@@ -119,28 +120,38 @@ class PatternRose : public EffectWithId<PatternRose>
         g()->DimAll(dim);
 
 
-        for (int i = 0; i < MATRIX_HEIGHT; i++)
+        constexpr int minDim   = (MATRIX_WIDTH < MATRIX_HEIGHT) ? MATRIX_WIDTH : MATRIX_HEIGHT;
+        constexpr int halfDim  = minDim / 2;
+        constexpr int xOffset  = (MATRIX_WIDTH - minDim) / 2;
+        constexpr int yOffset  = (MATRIX_HEIGHT - minDim) / 2;
+        constexpr int palScale = 224 / halfDim; // 14 for 32px, 7 for 64px
+
+        for (int i = 0; i < minDim; i++)
         {
             CRGB color;
+            int x = 0;
+            int y = 0;
 
-            uint8_t x = 0;
-            uint8_t y = 0;
-
-            if (i < 16)
+            if (i < halfDim)
             {
-                x = g()->beatcos8((i + 1) * 2, i, MATRIX_HEIGHT - i) + 16;
-                y = beatsin8((i + 1) * 2, i, MATRIX_HEIGHT - i);
-                color = g()->ColorFromCurrentPalette(i * 14);
+                const uint8_t bpm = static_cast<uint8_t>((i + 1) * 2);
+                const uint8_t lo  = static_cast<uint8_t>(i);
+                const uint8_t hi  = static_cast<uint8_t>(minDim - 1 - i);
+                x = g()->beatcos8(bpm, lo, hi) + xOffset;
+                y = beatsin8(bpm, lo, hi) + yOffset;
+                color = g()->ColorFromCurrentPalette(i * palScale);
             }
             else
             {
-                x = beatsin8((32 - i) * 2, MATRIX_WIDTH - i, i + 1) + 16;
-                y = g()->beatcos8((32 - i) * 2, MATRIX_WIDTH - i, i + 1);
-                color = g()->ColorFromCurrentPalette((31 - i) * 14);
+                const uint8_t bpm = static_cast<uint8_t>((minDim - i) * 2);
+                const uint8_t lo  = static_cast<uint8_t>(minDim - 1 - i);
+                const uint8_t hi  = static_cast<uint8_t>(i);
+                x = beatsin8(bpm, lo, hi) + xOffset;
+                y = g()->beatcos8(bpm, lo, hi) + yOffset;
+                color = g()->ColorFromCurrentPalette((minDim - 1 - i) * palScale);
             }
 
-            if (g()->isValidPixel(x, y))
-                g()->setPixel(x, y, color);
+            g()->setPixel(x, y, color);
         }
     }
 };
@@ -168,15 +179,22 @@ class PatternPinwheel : public EffectWithId<PatternPinwheel>
         uint8_t dim = beatsin8(2, 30, 70);
         fadeAllChannelsToBlackBy(dim);
 
-        for (int i = 0; i < 64; i++)
-        {
-            constexpr int xOffset = (MATRIX_WIDTH - MATRIX_HEIGHT) / 2;
-            int x = beatsin8((64 - i) * 2, MATRIX_HEIGHT - i, i + 1) + xOffset;
-            int y = g()->beatcos8((64 - i) * 2, MATRIX_HEIGHT - i, i + 1);
-            CRGB color = g()->ColorFromCurrentPalette((64 - i) * 14);
+        constexpr int minDim  = (MATRIX_WIDTH < MATRIX_HEIGHT) ? MATRIX_WIDTH : MATRIX_HEIGHT;
+        constexpr int xOffset = (MATRIX_WIDTH - minDim) / 2;
+        constexpr int yOffset = (MATRIX_HEIGHT - minDim) / 2;
 
-            if (g()->isValidPixel(x, y))
-                g()->setPixel(x, y, color);
+        for (int i = 0; i < minDim; i++)
+        {
+            const uint8_t bpm = static_cast<uint8_t>((minDim - i) * 2);
+            const uint8_t a   = static_cast<uint8_t>(minDim - 1 - i);
+            const uint8_t b   = static_cast<uint8_t>(i);
+            const uint8_t lo  = (a < b) ? a : b;
+            const uint8_t hi  = (a < b) ? b : a;
+            const int x = beatsin8(bpm, lo, hi) + xOffset;
+            const int y = g()->beatcos8(bpm, lo, hi) + yOffset;
+            CRGB color = g()->ColorFromCurrentPalette((minDim - i) * 14);
+
+            g()->setPixel(x, y, color);
         }
     }
 };

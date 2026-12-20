@@ -145,6 +145,7 @@ class PatternWeather : public EffectWithId<PatternWeather>
     const EmbeddedFile* iconTodayFile    = nullptr;
     const EmbeddedFile* iconTomorrowFile = nullptr;
     float  temperature        = 0.0f;
+    bool   temperatureIsCelsius = false;
     float  highToday          = 0.0f;
     float  loToday            = 0.0f;
     float  highTomorrow       = 0.0f;
@@ -153,6 +154,10 @@ class PatternWeather : public EffectWithId<PatternWeather>
     bool   dataReady          = false;
     size_t readerIndex        = SIZE_MAX;
     std::chrono::system_clock::time_point latestUpdate = std::chrono::system_clock::from_time_t(0);
+
+    // Animation state (drawn on render thread only)
+    uint32_t _animFrame = 0;
+    int16_t  _scrollPos = 0;
 
     mutable std::mutex                  _dataMutex;
     std::atomic<bool>                   _isFetching{false};
@@ -416,9 +421,13 @@ class PatternWeather : public EffectWithId<PatternWeather>
             auto jsonDoc = CreateJsonDocument();
             deserializeJson(jsonDoc, http.getString());
 
-            float newTemp = KelvinToLocal(jsonDoc["main"]["temp"]);
-            float newHigh = KelvinToLocal(jsonDoc["main"]["temp_max"]);
-            float newLo   = KelvinToLocal(jsonDoc["main"]["temp_min"]);
+            const bool useCelsius = g_ptrSystem->GetDeviceConfig().UseCelsius();
+            const float rawTemp = jsonDoc["main"]["temp"];
+            const float rawHigh = jsonDoc["main"]["temp_max"];
+            const float rawLo   = jsonDoc["main"]["temp_min"];
+            float newTemp = useCelsius ? KelvinToCelsius(rawTemp) : KelvinToFarenheit(rawTemp);
+            float newHigh = useCelsius ? KelvinToCelsius(rawHigh) : KelvinToFarenheit(rawHigh);
+            float newLo   = useCelsius ? KelvinToCelsius(rawLo)   : KelvinToFarenheit(rawLo);
 
             String newIconToday = jsonDoc["weather"][0]["icon"].as<String>();
             auto dictEntry = GetWeatherIcons().find(newIconToday);
@@ -430,6 +439,7 @@ class PatternWeather : public EffectWithId<PatternWeather>
                 iconToday = newIconToday;
                 iconTodayFile = newIconFile;
                 temperature = newTemp;
+                temperatureIsCelsius = useCelsius;
                 highToday   = newHigh;
                 loToday     = newLo;
                 if (0 < jsonDoc["main"]["temp"])
@@ -603,6 +613,111 @@ public:
         return true;
     }
 
+    // Map a temperature to a hue-based color: cold=blue -> mild=green -> warm=orange -> hot=red
+    static CRGB tempToColor(float temp, bool isCelsius)
+    {
+        if (temp < (isCelsius ?  0.0f : 32.0f)) return CRGB( 80,  80, 255);  // freezing - blue
+        if (temp < (isCelsius ? 10.0f : 50.0f)) return CRGB(  0, 180, 255);  // cold     - cyan
+        if (temp < (isCelsius ? 18.0f : 65.0f)) return CRGB(  0, 230, 120);  // mild     - green
+        if (temp < (isCelsius ? 27.0f : 80.0f)) return CRGB(255, 220,   0);  // warm     - yellow
+        if (temp < (isCelsius ? 35.0f : 95.0f)) return CRGB(255, 120,   0);  // hot      - orange
+        return                                         CRGB(255,  30,   0);  // very hot - red
+    }
+
+    // Draw a weather-condition animation overlaid on one icon panel.
+    void drawWeatherAnimation(int16_t startX, int16_t startY, int16_t w, int16_t h, const String& icon) const
+    {
+        if (w <= 0 || h <= 0 || icon.length() < 2)
+            return;
+
+        const String cond     = icon.substring(0, 2);
+        const int16_t endX    = startX + w;
+        const int16_t endY    = startY + h;
+        const bool isNight    = (icon.length() > 2 && icon[2] == 'n');
+
+        auto addPixel = [&](int16_t x, int16_t y, const CRGB& color)
+        {
+            if (x >= startX && x < endX && y >= startY && y < endY && g()->isValidPixel(x, y))
+                g()->leds[XY(x, y)] += color;
+        };
+
+        if (cond == "09" || cond == "10") // Rain / shower rain
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                const int16_t rx = startX + (i * 5 + 2) % w;
+                const int16_t ry = startY + static_cast<int16_t>((_animFrame * 2 + i * 5) % h);
+                addPixel(rx, ry,     CRGB(0, 60, 160));
+                addPixel(rx, ry - 1, CRGB(0, 20,  60));
+            }
+        }
+        else if (cond == "13") // Snow
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                const int16_t fx = startX + static_cast<int16_t>((i * 8 + 1 + (_animFrame / 6 + i) % 3) % w);
+                const int16_t fy = startY + static_cast<int16_t>((_animFrame + i * 7) % h);
+                addPixel(fx, fy, CRGB(160, 160, 255));
+            }
+        }
+        else if (cond == "11") // Thunderstorm: rain + periodic lightning bolt
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                const int16_t rx = startX + (i * 6 + 1) % w;
+                const int16_t ry = startY + static_cast<int16_t>((_animFrame * 2 + i * 4) % h);
+                addPixel(rx, ry, CRGB(0, 25, 80));
+            }
+            const uint32_t phase = _animFrame % 80;
+            if (phase < 4)
+            {
+                const uint8_t bright = (phase < 2) ? 255 : 180;
+                const int16_t bx = startX + w / 2;
+                for (int16_t by = startY + 1; by < startY + 9 && by < endY; by++)
+                {
+                    const int16_t px = bx + ((by & 1) ? 1 : -1);
+                    if (g()->isValidPixel(px, by))
+                        g()->leds[XY(px, by)] = CRGB(bright, bright, static_cast<uint8_t>(bright * 4 / 5));
+                }
+            }
+        }
+        else if (cond == "01") // Clear sky
+        {
+            if (isNight)
+            {
+                const int16_t halfH = std::max<int16_t>(1, h / 2);
+                for (int i = 0; i < 4; i++)
+                {
+                    const uint8_t twinkle = beatsin8(18 + i * 11, 0, 150, static_cast<uint16_t>(i * 64));
+                    const int16_t sx = startX + (i * 9 + 4) % w;
+                    const int16_t sy = startY + (i * 4 + 1) % halfH;
+                    addPixel(sx, sy, CRGB(twinkle, twinkle, twinkle));
+                }
+            }
+            else
+            {
+                const uint8_t glow = beatsin8(10, 0, 90);
+                const int16_t cx = startX + w / 2;
+                const int16_t cy = startY + h / 3;
+                addPixel(cx,     cy, CRGB(glow, glow / 2, 0));
+                addPixel(cx + 1, cy, CRGB(glow / 2, glow / 4, 0));
+            }
+        }
+        else if (cond == "50") // Mist / fog: slow drifting horizontal bands
+        {
+            const int16_t quarterH = std::max<int16_t>(1, h / 4);
+            for (int row = 0; row < 3; row++)
+            {
+                const int16_t fy = startY + 3 + row * quarterH + static_cast<int16_t>((_animFrame / 8) % quarterH);
+                if (fy < startY || fy >= endY)
+                    continue;
+                const int16_t shift = static_cast<int16_t>((_animFrame / 4 + row * 7) % w);
+                for (int16_t fx = 0; fx < w; fx++)
+                    addPixel(startX + (fx + shift) % w, fy, CRGB(30, 35, 40));
+            }
+        }
+    }
+
     /**
      * @brief This handles the drawing of the weather data.
      * It also triggers the network reader on intervals.
@@ -611,13 +726,11 @@ public:
      */
     void Draw() override
     {
+        _animFrame++;
+
         const int fontHeight = 7;
         const int fontWidth  = 5;
         const int xHalf      = MATRIX_WIDTH / 2 - 1;
-
-        g()->fillScreen(BLACK16);
-        g()->fillRect(0, 0, MATRIX_WIDTH, 9, g()->to16bit(CRGB(0,0,128)));
-        g()->setFont(&Apple5x7);
 
         auto now = std::chrono::system_clock::now();
 
@@ -643,6 +756,7 @@ public:
         String localLocationName;
         bool localDataReady = false;
         float localTemp = 0.0f;
+        bool localTempIsCelsius = false;
         float localHighToday = 0.0f;
         float localLoToday = 0.0f;
         float localHighTomorrow = 0.0f;
@@ -658,100 +772,181 @@ public:
             localLocationName = strLocationName;
             localDataReady = dataReady;
             localTemp = temperature;
+            localTempIsCelsius = temperatureIsCelsius;
             localHighToday = highToday;
             localLoToday = loToday;
             localHighTomorrow = highTomorrow;
             localLoTomorrow = loTomorrow;
         }
 
-        // Draw the graphics
+        g()->fillScreen(BLACK16);
+
+        // Helper to paint the animated gradient header column at x (rows 0-8)
+        const uint8_t pulse = beatsin8(12, 55, 130);
+        auto drawHeaderColumn = [&](int x)
+        {
+            const uint8_t t  = static_cast<uint8_t>((x * 255) / std::max(1, MATRIX_WIDTH - 1));
+            const uint8_t bv = lerp8by8(pulse, pulse / 2, t);
+            const uint8_t rv = lerp8by8(0,     pulse / 5, t);
+            const uint8_t gv = lerp8by8(0,     pulse / 9, t);
+            const CRGB hc(rv, gv, bv);
+            for (int y = 0; y <= 8 && y < MATRIX_HEIGHT; y++)
+                g()->leds[XY(x, y)] = hc;
+        };
+
+        // Animated gradient header bar (rows 0-8): slow breathing blue-to-indigo gradient
+        for (int x = 0; x < MATRIX_WIDTH; x++)
+            drawHeaderColumn(x);
+
+        g()->setFont(&Apple5x7);
+
+        // Prepare current temperature text so we can reserve its right-side box cleanly
+        String strTemp;
+        int tempX = MATRIX_WIDTH;
+        int marqueeRight = MATRIX_WIDTH;
+        if (localDataReady)
+        {
+            strTemp = String(static_cast<int>(localTemp));
+            tempX = MATRIX_WIDTH - fontWidth * static_cast<int>(strTemp.length()) - 1;
+            marqueeRight = std::max(0, tempX - 2);
+        }
+
+        // Print the town/city name (truncated or scrolling, masked out of the temperature box)
+        const bool noKey = g_ptrSystem->GetDeviceConfig().GetOpenWeatherAPIKey().isEmpty();
+        if (noKey)
+        {
+            g()->setTextColor(g()->to16bit(CRGB(255, 80, 0)));
+            g()->setCursor(1, fontHeight);
+            g()->print("NO API KEY");
+        }
+        else
+        {
+            const int maxCityChars = std::max(0, (marqueeRight - 2) / fontWidth);
+
+            String name = localLocationName.isEmpty() ? localShowLocation : localLocationName;
+            name.toUpperCase();
+
+            g()->setTextColor(WHITE16);
+            if (static_cast<int>(name.length()) <= maxCityChars)
+            {
+                g()->setCursor(1, fontHeight);
+                g()->print(name);
+            }
+            else
+            {
+                if (_scrollPos <= -static_cast<int16_t>(name.length() * fontWidth))
+                    _scrollPos = marqueeRight;
+                else if (_animFrame % 4 == 0)
+                    _scrollPos--;
+
+                g()->setTextWrap(false);
+                g()->setCursor(_scrollPos, fontHeight);
+                g()->print(name);
+            }
+        }
+
+        // Repaint the header gradient over the reserved temperature box so scrolling text
+        // never bleeds into or behind the current temperature digits.
+        if (localDataReady)
+        {
+            for (int x = marqueeRight; x < MATRIX_WIDTH; x++)
+                drawHeaderColumn(x);
+
+            g()->setCursor(tempX, fontHeight);
+            g()->setTextColor(g()->to16bit(tempToColor(localTemp, localTempIsCelsius)));
+            g()->print(strTemp);
+        }
+
+        // Draw the weather icons (centered inside each half-panel on tall panels like 64x64)
+        const int16_t iconAreaTop    = 10;
+        const int16_t iconAreaBottom = MATRIX_HEIGHT - (2 * fontHeight + 2);
+        const int16_t iconSize       = 16;
+        const int16_t iconY          = (MATRIX_HEIGHT > 32)
+                                           ? (iconAreaTop + std::max<int16_t>(0, (iconAreaBottom - iconAreaTop - iconSize) / 2))
+                                           : iconAreaTop;
+        const int16_t leftIconX      = (MATRIX_HEIGHT > 32) ? std::max(0, (xHalf - iconSize) / 2) : 0;
+        const int16_t rightIconX     = (MATRIX_HEIGHT > 32) ? (xHalf + 1 + std::max(0, (MATRIX_WIDTH - xHalf - 1 - iconSize) / 2)) : (xHalf + 1);
+
         if (localIconTodayFile)
         {
-            if (JDR_OK != TJpgDec.drawJpg(0, 10, localIconTodayFile->contents, localIconTodayFile->length))        // Draw the image
+            if (JDR_OK != TJpgDec.drawJpg(leftIconX, iconY, localIconTodayFile->contents, localIconTodayFile->length))
                 debugW("Could not display icon %s", localIconTodayStr.c_str());
         }
 
         if (localIconTomorrowFile)
         {
-            if (JDR_OK != TJpgDec.drawJpg(xHalf+1, 10, localIconTomorrowFile->contents, localIconTomorrowFile->length))        // Draw the image
+            if (JDR_OK != TJpgDec.drawJpg(rightIconX, iconY, localIconTomorrowFile->contents, localIconTomorrowFile->length))
                 debugW("Could not display icon %s", localIconTomorrowStr.c_str());
         }
 
-        // Print the town/city name
-        int x = 0;
-        int y = fontHeight + 1;
-        g()->setCursor(x, y);
-        g()->setTextColor(WHITE16);
-        localShowLocation.toUpperCase();
-        if (g_ptrSystem->GetDeviceConfig().GetOpenWeatherAPIKey().isEmpty())
-            g()->print("No API Key");
-        else
-            g()->print((localLocationName.isEmpty() ? localShowLocation : localLocationName).substring(0, (MATRIX_WIDTH - 2 * fontWidth)/fontWidth));
-
-        // Display the temperature, right-justified
-
+        // Condition-specific animations overlaid on icons
         if (localDataReady)
         {
-            String strTemp((int)localTemp);
-            x = MATRIX_WIDTH - fontWidth * strTemp.length();
-            g()->setCursor(x, y);
-            g()->setTextColor(g()->to16bit(CRGB(192,192,192)));
-            g()->print(strTemp);
+            const int16_t iconH = MATRIX_HEIGHT - 10;
+            drawWeatherAnimation(0,         10, xHalf,                    iconH, localIconTodayStr);
+            drawWeatherAnimation(xHalf + 1, 10, MATRIX_WIDTH - xHalf - 1, iconH, localIconTomorrowStr);
+        }
+        else if (!noKey)
+        {
+            // Loading: three pulsing dots centered on the lower half
+            const int dotY  = 20;
+            const int dotX0 = MATRIX_WIDTH / 2 - 4;
+            for (int d = 0; d < 3; d++)
+            {
+                const uint8_t db = beatsin8(8, 40, 200, static_cast<uint16_t>(d * 85));
+                const int dx = dotX0 + d * 4;
+                if (g()->isValidPixel(dx, dotY))
+                    g()->leds[XY(dx, dotY)] = CRGB(0, db / 2, db);
+            }
         }
 
-        // Draw the separator lines
-
-        y+=1;
-
-        g()->drawLine(0, y, MATRIX_WIDTH-1, y, CRGB(0,0,128));
-        g()->drawLine(xHalf, y, xHalf, MATRIX_HEIGHT-1, CRGB(0,0,128));
-        y+=2 + fontHeight;
+        // Animated vertical divider
+        for (int y = 9; y < MATRIX_HEIGHT; y++)
+        {
+            const uint8_t bright = beatsin8(18, 70, 190, static_cast<uint16_t>(y * 18));
+            g()->leds[XY(xHalf, y)] = CRGB(0, bright / 10, bright / 2);
+        }
 
         // Figure out which day of the week it is
-
-        time_t today = time(nullptr);
-        const tm * todayTime = localtime(&today);
-        const char * pszToday = pszDaysOfWeek[todayTime->tm_wday];
-        const char * pszTomorrow = pszDaysOfWeek[ (todayTime->tm_wday + 1) % 7 ];
+        const time_t today = time(nullptr);
+        struct tm todayTime = {};
+        localtime_r(&today, &todayTime);
+        const char* pszToday    = pszDaysOfWeek[todayTime.tm_wday];
+        const char* pszTomorrow = pszDaysOfWeek[(todayTime.tm_wday + 1) % 7];
 
         // Draw the day of the week and tomorrow's day as well
         g()->setTextColor(WHITE16);
-        g()->setCursor(0, MATRIX_HEIGHT);
+        g()->setCursor(1, MATRIX_HEIGHT);
         g()->print(pszToday);
-        g()->setCursor(xHalf+2, MATRIX_HEIGHT);
+        g()->setCursor(xHalf + 2, MATRIX_HEIGHT);
         g()->print(pszTomorrow);
 
-        // Draw the temperature in lighter white
-
+        // Hi / Lo temperatures - warm orange for Hi, cool blue for Lo
         if (localDataReady)
         {
-            g()->setTextColor(g()->to16bit(CRGB(192,192,192)));
-            String strHi((int) localHighToday);
-            String strLo((int) localLoToday);
+            const int yHi = MATRIX_HEIGHT - fontHeight;
+            const int yLo = MATRIX_HEIGHT;
 
-            // Draw today's HI and LO temperatures
+            String strHiToday(static_cast<int>(localHighToday));
+            String strLoToday(static_cast<int>(localLoToday));
+            String strHiTomor(static_cast<int>(localHighTomorrow));
+            String strLoTomor(static_cast<int>(localLoTomorrow));
 
-            x = xHalf - fontWidth * strHi.length();
-            y = MATRIX_HEIGHT - fontHeight;
-            g()->setCursor(x,y);
-            g()->print(strHi);
-            x = xHalf - fontWidth * strLo.length();
-            y+= fontHeight;
-            g()->setCursor(x,y);
-            g()->print(strLo);
+            g()->setTextColor(g()->to16bit(CRGB(255, 130, 0)));
+            g()->setCursor(xHalf - fontWidth * static_cast<int>(strHiToday.length()), yHi);
+            g()->print(strHiToday);
 
-            // Draw tomorrow's HI and LO temperatures
+            g()->setTextColor(g()->to16bit(CRGB(80, 160, 255)));
+            g()->setCursor(xHalf - fontWidth * static_cast<int>(strLoToday.length()), yLo);
+            g()->print(strLoToday);
 
-            strHi = String((int)localHighTomorrow);
-            strLo = String((int)localLoTomorrow);
-            x = MATRIX_WIDTH - fontWidth * strHi.length();
-            y = MATRIX_HEIGHT - fontHeight;
-            g()->setCursor(x,y);
-            g()->print(strHi);
-            x = MATRIX_WIDTH - fontWidth * strLo.length();
-            y+= fontHeight;
-            g()->setCursor(x,y);
-            g()->print(strLo);
+            g()->setTextColor(g()->to16bit(CRGB(255, 130, 0)));
+            g()->setCursor(MATRIX_WIDTH - fontWidth * static_cast<int>(strHiTomor.length()) - 1, yHi);
+            g()->print(strHiTomor);
+
+            g()->setTextColor(g()->to16bit(CRGB(80, 160, 255)));
+            g()->setCursor(MATRIX_WIDTH - fontWidth * static_cast<int>(strLoTomor.length()) - 1, yLo);
+            g()->print(strLoTomor);
         }
     }
 };

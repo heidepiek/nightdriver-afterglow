@@ -98,10 +98,11 @@ public:
 
     void Start() override
     {
+        const int minY = g_ptrSystem->GetEffectManager().IsVUVisible() ? 1 : 0;
         unsigned int colorWidth = 256 / count;
         for (int i = 0; i < count; i++)
         {
-            Boid boid = Boid(i, 0);
+            Boid boid = Boid(i, minY);
             boid.velocity.x = 0;
             boid.velocity.y = i * -0.01;
             boid.colorIndex = colorWidth * i;
@@ -119,6 +120,7 @@ public:
         g()->blurColumns(g()->leds, MATRIX_WIDTH, MATRIX_HEIGHT, g_ptrSystem->GetEffectManager().IsVUVisible() ? 1 : 0, 200);
         g()->DimAll(250);
 
+        const int minY = g_ptrSystem->GetEffectManager().IsVUVisible() ? 1 : 0;
         auto totalVelocity = 0.0;
         for (int i = 0; i < count; i++)
         {
@@ -130,8 +132,8 @@ public:
             if (boid.location.x < 0) boid.location.x = 0;
             if (boid.location.x >= MATRIX_WIDTH) boid.location.x = MATRIX_WIDTH - 1;
 
-            if (boid.location.y < 0) {
-                boid.location.y = 0;
+            if (boid.location.y < minY) {
+                boid.location.y = minY;
                 boid.velocity.y *= -1.0;
             } else if (boid.location.y >= MATRIX_HEIGHT - 1) {
                 boid.location.y = MATRIX_HEIGHT - 1;

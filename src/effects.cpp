@@ -127,6 +127,7 @@
     #include "effects/matrix/PatternBounce.h"
     #include "effects/matrix/PatternCircuit.h"
     #include "effects/matrix/PatternCube.h"
+    #include "effects/matrix/PatternFlipClock.h"
     #include "effects/matrix/PatternLife.h"
     #include "effects/matrix/PatternMandala.h"
     #include "effects/matrix/PatternMaze.h"
@@ -151,6 +152,7 @@
     #include "effects/matrix/PatternSMRadialFire.h"
     #include "effects/matrix/PatternSMRadialWave.h"
     #include "effects/matrix/PatternSMRainbowTunnel.h"
+    #include "effects/matrix/PatternSMSnow.h"
     #include "effects/matrix/PatternSMSpiroPulse.h"
     #include "effects/matrix/PatternSMStarDeep.h"
     #include "effects/matrix/PatternSMStrobeDiffusion.h"
@@ -456,6 +458,9 @@ void LoadEffectFactories()
             Effect<PatternPinwheel>(),
             Effect<PatternSunburst>(),
             Effect<PatternClock>(),
+#if (MATRIX_WIDTH >= 64) && (MATRIX_HEIGHT >= 32)
+            Effect<PatternFlipClock>(),
+#endif
             Effect<PatternAlienText>(),
             Effect<PatternBounce>(),
             Effect<PatternWave>(),
@@ -463,6 +468,7 @@ void LoadEffectFactories()
             Effect<PatternSerendipity>(),
             Effect<PatternMandala>(),
             Effect<PatternMunch>(),
+            Effect<PatternSMSnow>(),
 #if 1
 	    // Brought forward from
             //  https://github.com/PlummersSoftwareLLC/NightDriverStrip/tree/all-robertlipe-effects
