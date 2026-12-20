@@ -704,7 +704,7 @@ class GhostWave : public WaveformEffectBase<GhostWave>
             g()->DimAll(255-_fade);
 
         if (_blur)
-            g()->blur2d(g()->leds, MATRIX_WIDTH, 0, MATRIX_HEIGHT, 1, _blur);
+            g()->blur2d(g()->leds, MATRIX_WIDTH, 0, MATRIX_HEIGHT, top, _blur);
 
         // VURatio is too fast, VURatioFade looks too slow, but averaged between them is just right
 
