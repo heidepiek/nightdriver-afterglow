@@ -23,7 +23,8 @@ class PatternSMSnow : public EffectWithId<PatternSMSnow>
         float   y = 0.0f;            // current Y position (fractional for smooth fall)
         float   speedY = 0.2f;       // fall rate in pixels per frame (0.15 - 0.45)
         float   driftPhase = 0.0f;   // current phase for sinusoidal horizontal sway (radians)
-        float   driftSpeed = 0.02f;  // how quickly driftPhase advances each frame
+        float   driftSpeed = 0.04f;  // how quickly driftPhase advances each frame
+        float   driftAmp   = 0.08f;  // peak horizontal drift in pixels per frame
         uint8_t brightness = 200;    // 160 - 255
         bool    large = false;       // true -> 5-pixel cross; false -> single pixel
         int     accumCounter = 0;    // frames spent resting at the bottom
@@ -38,7 +39,8 @@ class PatternSMSnow : public EffectWithId<PatternSMSnow>
         f.y            = -static_cast<float>(random8(MATRIX_HEIGHT));
         f.speedY       = 0.15f + (static_cast<float>(random8(100)) / 333.0f); // 0.15 - 0.45
         f.driftPhase   = static_cast<float>(random16(628)) / 100.0f;            // 0 - 2pi
-        f.driftSpeed   = 0.02f + (static_cast<float>(random8(100)) / 2000.0f);
+        f.driftSpeed   = 0.03f + (static_cast<float>(random8(100)) / 1667.0f);  // 0.03 - 0.09 rad/frame
+        f.driftAmp     = f.speedY * (0.2f + static_cast<float>(random8(100)) / 333.0f); // 20-50% of fall speed
         f.brightness   = random8(160, 255);
         f.large        = (random8(4) == 0);                                     // ~25 % large
         f.accumCounter = 0;
@@ -99,7 +101,7 @@ class PatternSMSnow : public EffectWithId<PatternSMSnow>
 
             // Update horizontal drift
             f.driftPhase += f.driftSpeed;
-            f.x          += std::sinf(f.driftPhase) * 0.3f;
+            f.x          += std::sinf(f.driftPhase) * f.driftAmp;
 
             // Wrap X so flakes never disappear off the sides
             if (f.x < 0.0f)
