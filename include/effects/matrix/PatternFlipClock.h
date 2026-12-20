@@ -192,7 +192,7 @@ class PatternFlipClock : public EffectWithId<PatternFlipClock>
         const int midY = y + h / 2;
 
         g()->fillRect(x, midY - 5, 2, 2, color);
-        g()->fillRect(x, y + h - (midY - 5) - 2, 2, 2, color);
+        g()->fillRect(x, midY + 3, 2, 2, color);
     }
 
   public:
@@ -232,11 +232,12 @@ class PatternFlipClock : public EffectWithId<PatternFlipClock>
     {
         g()->fillScreen(BLACK16);
 
-        constexpr int digitW = 13;
-        constexpr int digitH = 26;
-        constexpr int y0     = 3;
-        constexpr std::array<int, NUM_DIGITS> xPos = { 1, 15, 36, 50 };
-        constexpr int xColon = 31;
+        constexpr int digitW  = 13;
+        constexpr int digitH  = 26;
+        constexpr int y0      = (MATRIX_HEIGHT > digitH) ? (MATRIX_HEIGHT - digitH) / 2 : 0;
+        constexpr int xOffset = (MATRIX_WIDTH > 64) ? (MATRIX_WIDTH - 64) / 2 : 0;
+        constexpr std::array<int, NUM_DIGITS> xPos = { 1 + xOffset, 15 + xOffset, 36 + xOffset, 50 + xOffset };
+        constexpr int xColon  = 31 + xOffset;
 
         const time_t rawNow = time(nullptr);
         struct tm localNow = {};
