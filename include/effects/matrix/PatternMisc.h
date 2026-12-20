@@ -119,24 +119,35 @@ class PatternRose : public EffectWithId<PatternRose>
         g()->DimAll(dim);
 
 
-        for (int i = 0; i < MATRIX_HEIGHT; i++)
+        constexpr int minDim   = (MATRIX_WIDTH < MATRIX_HEIGHT) ? MATRIX_WIDTH : MATRIX_HEIGHT;
+        constexpr int halfDim  = minDim / 2;
+        constexpr int xOffset  = (MATRIX_WIDTH - minDim) / 2;
+        constexpr int yOffset  = (MATRIX_HEIGHT - minDim) / 2;
+        constexpr int palScale = 224 / halfDim; // 14 for 32px, 7 for 64px
+
+        for (int i = 0; i < minDim; i++)
         {
             CRGB color;
+            int x = 0;
+            int y = 0;
 
-            uint8_t x = 0;
-            uint8_t y = 0;
-
-            if (i < 16)
+            if (i < halfDim)
             {
-                x = g()->beatcos8((i + 1) * 2, i, MATRIX_HEIGHT - i) + 16;
-                y = beatsin8((i + 1) * 2, i, MATRIX_HEIGHT - i);
-                color = g()->ColorFromCurrentPalette(i * 14);
+                const uint8_t bpm = static_cast<uint8_t>((i + 1) * 2);
+                const uint8_t lo  = static_cast<uint8_t>(i);
+                const uint8_t hi  = static_cast<uint8_t>(minDim - 1 - i);
+                x = g()->beatcos8(bpm, lo, hi) + xOffset;
+                y = beatsin8(bpm, lo, hi) + yOffset;
+                color = g()->ColorFromCurrentPalette(i * palScale);
             }
             else
             {
-                x = beatsin8((32 - i) * 2, MATRIX_WIDTH - i, i + 1) + 16;
-                y = g()->beatcos8((32 - i) * 2, MATRIX_WIDTH - i, i + 1);
-                color = g()->ColorFromCurrentPalette((31 - i) * 14);
+                const uint8_t bpm = static_cast<uint8_t>((minDim - i) * 2);
+                const uint8_t lo  = static_cast<uint8_t>(minDim - 1 - i);
+                const uint8_t hi  = static_cast<uint8_t>(i);
+                x = beatsin8(bpm, lo, hi) + xOffset;
+                y = g()->beatcos8(bpm, lo, hi) + yOffset;
+                color = g()->ColorFromCurrentPalette((minDim - 1 - i) * palScale);
             }
 
             if (g()->isValidPixel(x, y))
