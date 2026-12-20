@@ -60,15 +60,9 @@ class SystemHardwareHub
     // owns the handle and is responsible for any required cleanup at teardown.
     i2c_master_dev_handle_t AddDevice(uint8_t address, uint32_t sclSpeedHz = 400000);
 
-    // Auto-Orientation and Display Rotation
-    bool IsAutoOrientationEnabled() const { return auto_orientation_enabled; }
-    void SetAutoOrientationEnabled(bool enable);
+    // Display Rotation
     uint8_t GetCurrentRotation() const { return current_rotation; }
-    void SetManualRotation(uint8_t rotation);
-
-    // Bezel Tap Detection
-    bool IsTapDetectionEnabled() const { return tap_detection_enabled; }
-    void SetTapDetectionEnabled(bool enable);
+    void SetCurrentRotation(uint8_t rotation);
 
   private:
     SystemHardwareHub() = default;
@@ -95,12 +89,9 @@ class SystemHardwareHub
     std::optional<float> cached_bus_voltage;
     std::optional<float> cached_bus_current;
 
-    bool config_loaded = false;
-    bool auto_orientation_enabled = true;
     uint8_t current_rotation = 0; // 0 = normal (0 deg), 2 = inverted (180 deg)
     int orientation_stable_count = 0;
 
-    bool tap_detection_enabled = true;
     InertialMetrics prev_inertial{0, 0, 0, false};
     uint64_t last_tap_time = 0;
 
@@ -149,13 +140,8 @@ class SystemHardwareHub
     i2c_master_bus_handle_t GetI2CBus() { return nullptr; }
     i2c_master_dev_handle_t AddDevice(uint8_t, uint32_t = 400000) { return nullptr; }
 
-    bool IsAutoOrientationEnabled() const { return false; }
-    void SetAutoOrientationEnabled(bool) {}
     uint8_t GetCurrentRotation() const { return 0; }
-    void SetManualRotation(uint8_t) {}
-
-    bool IsTapDetectionEnabled() const { return false; }
-    void SetTapDetectionEnabled(bool) {}
+    void SetCurrentRotation(uint8_t) {}
 
   private:
     SystemHardwareHub() = default;

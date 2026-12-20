@@ -40,6 +40,7 @@
 #include <AsyncJson.h>
 #include <esp_partition.h>
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -1053,6 +1054,9 @@ void CWebServer::SetSettingsIfPresent(AsyncWebServerRequest * pRequest)
     PushPostParamIfPresent<bool>(pRequest, DeviceConfig::RememberCurrentEffectTag, SET_VALUE(deviceConfig.SetRememberCurrentEffect(value)));
     PushPostParamIfPresent<int>(pRequest, DeviceConfig::PowerLimitTag, SET_VALUE(deviceConfig.SetPowerLimit(value)));
     PushPostParamIfPresent<int>(pRequest, DeviceConfig::BrightnessTag, SET_VALUE(deviceConfig.SetBrightness(value)));
+    PushPostParamIfPresent<int>(pRequest, DeviceConfig::DisplayRotationTag, SET_VALUE(deviceConfig.SetDisplayRotation(static_cast<uint8_t>(std::clamp(value, 0, 3)))));
+    PushPostParamIfPresent<bool>(pRequest, DeviceConfig::AutoOrientationTag, SET_VALUE(deviceConfig.SetAutoOrientation(value)));
+    PushPostParamIfPresent<bool>(pRequest, DeviceConfig::TapDetectionTag, SET_VALUE(deviceConfig.SetTapDetection(value)));
     #if ENABLE_WIFI
     PushPostParamIfPresent<size_t>(pRequest, DeviceConfig::PortalTimeoutSecondsTag, SET_VALUE(deviceConfig.SetPortalTimeoutSeconds(value)));
     #endif

@@ -202,13 +202,6 @@ bool SystemHardwareHub::Begin()
     ok = true;
 #endif
 
-    if (ok && !config_loaded && g_ptrSystem && g_ptrSystem->HasDeviceConfig())
-    {
-        auto_orientation_enabled = g_ptrSystem->GetDeviceConfig().GetAutoOrientation();
-        tap_detection_enabled = g_ptrSystem->GetDeviceConfig().GetTapDetection();
-        config_loaded = true;
-    }
-
     return ok;
 }
 
@@ -294,13 +287,6 @@ void SystemHardwareHub::ConfigureSensorRegisters()
 
 void SystemHardwareHub::Tick()
 {
-    if (!config_loaded && g_ptrSystem && g_ptrSystem->HasDeviceConfig())
-    {
-        auto_orientation_enabled = g_ptrSystem->GetDeviceConfig().GetAutoOrientation();
-        tap_detection_enabled = g_ptrSystem->GetDeviceConfig().GetTapDetection();
-        config_loaded = true;
-    }
-
     uint64_t now = esp_timer_get_time();
 
     // Fast loop: IMU Gravity operations at ~50Hz (20ms)
@@ -374,9 +360,12 @@ void SystemHardwareHub::PollInertial()
         }
 
         uint64_t now = esp_timer_get_time();
+        const bool hasConfig = g_ptrSystem && g_ptrSystem->HasDeviceConfig();
+        const bool tapDetectionEnabled = hasConfig ? g_ptrSystem->GetDeviceConfig().GetTapDetection() : true;
+        const bool autoOrientationEnabled = hasConfig ? g_ptrSystem->GetDeviceConfig().GetAutoOrientation() : true;
 
         // 1. Bezel tap / knock detection
-        if (prev_inertial.valid && tap_detection_enabled)
+        if (prev_inertial.valid && tapDetectionEnabled)
         {
             float dax = cached_inertial.ax - prev_inertial.ax;
             float day = cached_inertial.ay - prev_inertial.ay;
@@ -398,7 +387,7 @@ void SystemHardwareHub::PollInertial()
         prev_inertial = cached_inertial;
 
         // 2. Auto-orientation (180-degree flip)
-        if (auto_orientation_enabled)
+        if (autoOrientationEnabled)
         {
             uint8_t target_rotation = current_rotation;
             // Waveshare panel: ax points down (+9.8 m/s^2 when upright)
@@ -444,30 +433,10 @@ void SystemHardwareHub::ApplyRotation(uint8_t rotation)
     }
 }
 
-void SystemHardwareHub::SetAutoOrientationEnabled(bool enable)
+void SystemHardwareHub::SetCurrentRotation(uint8_t rotation)
 {
-    auto_orientation_enabled = enable;
-    if (g_ptrSystem && g_ptrSystem->HasDeviceConfig())
-    {
-        g_ptrSystem->GetDeviceConfig().SetAutoOrientation(enable);
-    }
-}
-
-void SystemHardwareHub::SetTapDetectionEnabled(bool enable)
-{
-    tap_detection_enabled = enable;
-    if (g_ptrSystem && g_ptrSystem->HasDeviceConfig())
-    {
-        g_ptrSystem->GetDeviceConfig().SetTapDetection(enable);
-    }
-}
-
-void SystemHardwareHub::SetManualRotation(uint8_t rotation)
-{
-    SetAutoOrientationEnabled(false);
-    current_rotation = rotation;
+    current_rotation = rotation & 0x03;
     orientation_stable_count = 0;
-    ApplyRotation(current_rotation);
 }
 
 void SystemHardwareHub::ProcessClimateState(uint64_t now)
