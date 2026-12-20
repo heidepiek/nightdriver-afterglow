@@ -5,16 +5,18 @@
 // Falling snowflakes for a 2D LED matrix (e.g. Mesmerizer 64x32).
 //
 // Each snowflake falls from the top (y=0) to the bottom (y=MATRIX_HEIGHT-1)
-// with a slight sinusoidal horizontal drift.  Small flakes are a single
-// pixel; large flakes (25 % of spawns) draw a 5-pixel "+" cross for a
-// chunkier look.  DimAll() each frame provides a soft fading trail.
+// with a slight sinusoidal horizontal drift.  Flakes are rendered with
+// GFXBase::drawSafeFilledCircleF() for smooth sub-pixel Xiaolin Wu
+// anti-aliasing: most are single sub-pixel dots (radius 0), with occasional
+// larger round flakes (radius 1.0 - 1.5).  DimAll() each frame provides a
+// soft fading trail.
 //
 // Contributed by Harrie (heidepiek).
 
 class PatternSMSnow : public EffectWithId<PatternSMSnow>
 {
   private:
-    static constexpr size_t kMaxFlakes   = 60;
+    static constexpr size_t kMaxFlakes   = 36;
     static constexpr int    kAccumFrames = 10; // frames a flake rests at the bottom before resetting
 
     struct Snowflake
@@ -26,7 +28,7 @@ class PatternSMSnow : public EffectWithId<PatternSMSnow>
         float   driftSpeed = 0.04f;  // how quickly driftPhase advances each frame
         float   driftAmp   = 0.08f;  // peak horizontal drift in pixels per frame
         uint8_t brightness = 200;    // 160 - 255
-        bool    large = false;       // true -> 5-pixel cross; false -> single pixel
+        float   radius = 0.0f;       // 0.0 -> sub-pixel dot; 1.0-1.5 -> soft AA flake
         bool    resting = false;     // true while resting on the bottom row
         int     accumCounter = 0;    // frames spent resting at the bottom
     };
@@ -43,37 +45,26 @@ class PatternSMSnow : public EffectWithId<PatternSMSnow>
         f.driftSpeed   = 0.03f + (static_cast<float>(random8(100)) / 1667.0f);  // 0.03 - 0.09 rad/frame
         f.driftAmp     = f.speedY * (0.2f + static_cast<float>(random8(100)) / 333.0f); // 20-50% of fall speed
         f.brightness   = random8(160, 255);
-        f.large        = (random8(4) == 0);                                     // ~25 % large
+        // ~80% single sub-pixel dot, ~15% medium (r=1.0), ~5% large (r=1.5 -> ~3x3 AA ball)
+        const uint8_t sizeRoll = random8(20);
+        if (sizeRoll == 0)
+            f.radius = 1.5f;
+        else if (sizeRoll <= 3)
+            f.radius = 1.0f;
+        else
+            f.radius = 0.0f;
         f.resting      = false;
         f.accumCounter = 0;
     }
 
-    void addPixelIfValid(int x, int y, const CRGB& color) const
-    {
-        if (g()->isValidPixel(x, y))
-            g()->leds[XY(x, y)] += color;
-    }
-
     void drawFlake(const Snowflake& f) const
     {
-        const int ix = static_cast<int>(f.x);
-        const int iy = static_cast<int>(f.y);
-
-        if (!g()->isValidPixel(ix, iy))
+        if (!g()->isValidPixel(static_cast<int>(f.x), static_cast<int>(f.y)))
             return;
 
         // Pale ice-blue: hue~148, low saturation, variable brightness
         const CRGB color = CHSV(148, 60, f.brightness);
-
-        g()->leds[XY(ix, iy)] += color;
-
-        if (f.large)
-        {
-            addPixelIfValid(ix - 1, iy, color);
-            addPixelIfValid(ix + 1, iy, color);
-            addPixelIfValid(ix, iy - 1, color);
-            addPixelIfValid(ix, iy + 1, color);
-        }
+        g()->drawSafeFilledCircleF(f.x, f.y, f.radius, color);
     }
 
   public:
