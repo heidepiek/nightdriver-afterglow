@@ -36,9 +36,10 @@ class PatternFlipClock : public EffectWithId<PatternFlipClock>
     static constexpr uint8_t SEG_F = 0x20;
     static constexpr uint8_t SEG_G = 0x40;
 
-    static constexpr float FLIP_SPEED = 0.03f;
-    static constexpr int SEG_THICKNESS = 2;
-    static constexpr int HINGE_GAP     = 1;
+    static constexpr float FLIP_SPEED       = 0.03f;
+    static constexpr float CATCHUP_SPEED    = 0.15f;
+    static constexpr int   SEG_THICKNESS    = 2;
+    static constexpr int   HINGE_GAP        = 1;
 
     struct DigitState
     {
@@ -202,6 +203,31 @@ class PatternFlipClock : public EffectWithId<PatternFlipClock>
     size_t DesiredFramesPerSecond() const override { return 30; }
     bool RequiresDoubleBuffering() const override { return false; }
 
+    void Start() override
+    {
+        const time_t rawNow = time(nullptr);
+        struct tm localNow = {};
+        localtime_r(&rawNow, &localNow);
+
+        const std::array<int, NUM_DIGITS> target = {
+            localNow.tm_hour / 10,
+            localNow.tm_hour % 10,
+            localNow.tm_min / 10,
+            localNow.tm_min % 10
+        };
+
+        // Start each digit a staggered few flaps behind so they clatter into place
+        for (size_t i = 0; i < _digits.size(); i++)
+        {
+            const int backSteps = 4 + static_cast<int>(i);
+            DigitState& d = _digits[i];
+            d.cur = (target[i] - backSteps + 10) % 10;
+            d.next = (d.cur + 1) % 10;
+            d.flipping = true;
+            d.progress = 0.0f;
+        }
+    }
+
     void Draw() override
     {
         g()->fillScreen(BLACK16);
@@ -228,11 +254,20 @@ class PatternFlipClock : public EffectWithId<PatternFlipClock>
             DigitState& d = _digits[i];
             if (d.flipping)
             {
-                d.progress += FLIP_SPEED;
+                const float speed = (d.next == newDigits[i]) ? FLIP_SPEED : CATCHUP_SPEED;
+                d.progress += speed;
                 if (d.progress >= 1.0f)
                 {
                     d.cur = d.next;
-                    d.flipping = false;
+                    if (d.cur != newDigits[i])
+                    {
+                        d.next     = (d.cur + 1) % 10;
+                        d.progress = 0.0f;
+                    }
+                    else
+                    {
+                        d.flipping = false;
+                    }
                 }
             }
             else if (newDigits[i] != d.cur)
