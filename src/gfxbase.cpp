@@ -32,6 +32,7 @@
 
 #include "globals.h"
 
+#include <cmath>
 #include <gfxfont.h>
 #include <memory>
 #include <numbers>
@@ -181,17 +182,42 @@ void GFXBase::drawPixelXY_Blend(uint8_t x, uint8_t y, CRGB color, uint8_t blend_
 
 void GFXBase::drawPixelXYF_Wu(float x, float y, CRGB color)
 {
-    uint8_t xx = (x - (int)x) * 255, yy = (y - (int)y) * 255, ix = 255 - xx, iy = 255 - yy;
-    uint8_t wu[4] = {WU_WEIGHT(ix, iy), WU_WEIGHT(xx, iy), WU_WEIGHT(ix, yy), WU_WEIGHT(xx, yy)};
+    const float fx = std::floorf(x);
+    const float fy = std::floorf(y);
+    const int bx = static_cast<int>(fx);
+    const int by = static_cast<int>(fy);
+
+    const int w = static_cast<int>(_width);
+    const int h = static_cast<int>(_height);
+    if (bx + 1 < 0 || by + 1 < 0 || bx >= w || by >= h)
+        return;
+
+    const bool fullQuadValid = (bx >= 0 && by >= 0 && bx + 1 < w && by + 1 < h);
+    const uint8_t xx = static_cast<uint8_t>((x - fx) * 255.0f);
+    const uint8_t yy = static_cast<uint8_t>((y - fy) * 255.0f);
+    const uint8_t ix = 255 - xx;
+    const uint8_t iy = 255 - yy;
+    const uint8_t wu[4] = {
+        WU_WEIGHT(ix, iy),
+        WU_WEIGHT(xx, iy),
+        WU_WEIGHT(ix, yy),
+        WU_WEIGHT(xx, yy)
+    };
+
     for (int i = 0; i < 4; i++)
     {
-        int16_t xn = x + (i & 1), yn = y + ((i >> 1) & 1);
-        if (isValidPixel(xn, yn)) {
-            CRGB clr = leds[XY(xn, yn)];
-            clr.r = std::add_sat<uint8_t>(clr.r, (color.r * wu[i]) >> 8);
-            clr.g = std::add_sat<uint8_t>(clr.g, (color.g * wu[i]) >> 8);
-            clr.b = std::add_sat<uint8_t>(clr.b, (color.b * wu[i]) >> 8);
-            leds[XY(xn, yn)] = clr;
+        const uint8_t weight = wu[i];
+        if (weight == 0)
+            continue;
+
+        const int xn = bx + (i & 1);
+        const int yn = by + ((i >> 1) & 1);
+        if (fullQuadValid || isValidPixel(xn, yn))
+        {
+            CRGB &px = leds[XY(xn, yn)];
+            px.r = std::add_sat<uint8_t>(px.r, static_cast<uint8_t>((color.r * weight) >> 8));
+            px.g = std::add_sat<uint8_t>(px.g, static_cast<uint8_t>((color.g * weight) >> 8));
+            px.b = std::add_sat<uint8_t>(px.b, static_cast<uint8_t>((color.b * weight) >> 8));
         }
     }
 }
@@ -202,21 +228,28 @@ void GFXBase::drawPixelXYF_Wu(float x, float y, CRGB color)
 
 void GFXBase::drawLineF(float x1, float y1, float x2, float y2, const CRGB &col1, const CRGB &col2)
 {
-    CRGB c2 = (col2 == CRGB::Black) ? col1 : col2;
-    float dx = x2 - x1;
-    float dy = y2 - y1;
-    float steps = fmax(fabs(dx), fabs(dy));
-    if (steps == 0) {
+    const CRGB c2 = (col2 == CRGB::Black) ? col1 : col2;
+    const float dx = x2 - x1;
+    const float dy = y2 - y1;
+    const float steps = std::fmaxf(std::fabsf(dx), std::fabsf(dy));
+    if (steps == 0.0f)
+    {
         drawPixelXYF_Wu(x1, y1, col1);
         return;
     }
-    float xinc = dx / steps;
-    float yinc = dy / steps;
+
+    const float invSteps = 1.0f / steps;
+    const float xinc = dx * invSteps;
+    const float yinc = dy * invSteps;
+    const float blendStep = 255.0f * invSteps;
+    const bool solidColor = (col1 == c2);
+    const int stepCount = static_cast<int>(steps);
+
     float x = x1;
     float y = y1;
-    for (int i = 0; i <= steps; i++) {
-        uint8_t blend_amount = (uint8_t)((i / steps) * 255);
-        CRGB color = blend(col1, c2, blend_amount);
+    for (int i = 0; i <= stepCount; i++)
+    {
+        const CRGB color = solidColor ? col1 : blend(col1, c2, static_cast<uint8_t>(i * blendStep));
         drawPixelXYF_Wu(x, y, color);
         x += xinc;
         y += yinc;
@@ -229,11 +262,17 @@ void GFXBase::drawLineF(float x1, float y1, float x2, float y2, const CRGB &col1
 
 void GFXBase::drawSafeFilledCircleF(float cx, float cy, float radius, CRGB col)
 {
-    for (int8_t y = -radius; y <= radius; y++)
+    if (radius < 0.0f)
+        return;
+
+    const float rSq = radius * radius;
+    const int rBound = static_cast<int>(radius);
+    for (int y = -rBound; y <= rBound; y++)
     {
-        for (int8_t x = -radius; x <= radius; x++)
+        const int ySq = y * y;
+        for (int x = -rBound; x <= rBound; x++)
         {
-            if (x * x + y * y <= radius * radius)
+            if (x * x + ySq <= rSq)
                 drawPixelXYF_Wu(cx + x, cy + y, col);
         }
     }
