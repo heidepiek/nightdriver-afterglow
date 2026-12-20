@@ -145,6 +145,7 @@ class PatternWeather : public EffectWithId<PatternWeather>
     const EmbeddedFile* iconTodayFile    = nullptr;
     const EmbeddedFile* iconTomorrowFile = nullptr;
     float  temperature        = 0.0f;
+    bool   temperatureIsCelsius = false;
     float  highToday          = 0.0f;
     float  loToday            = 0.0f;
     float  highTomorrow       = 0.0f;
@@ -420,9 +421,13 @@ class PatternWeather : public EffectWithId<PatternWeather>
             auto jsonDoc = CreateJsonDocument();
             deserializeJson(jsonDoc, http.getString());
 
-            float newTemp = KelvinToLocal(jsonDoc["main"]["temp"]);
-            float newHigh = KelvinToLocal(jsonDoc["main"]["temp_max"]);
-            float newLo   = KelvinToLocal(jsonDoc["main"]["temp_min"]);
+            const bool useCelsius = g_ptrSystem->GetDeviceConfig().UseCelsius();
+            const float rawTemp = jsonDoc["main"]["temp"];
+            const float rawHigh = jsonDoc["main"]["temp_max"];
+            const float rawLo   = jsonDoc["main"]["temp_min"];
+            float newTemp = useCelsius ? KelvinToCelsius(rawTemp) : KelvinToFarenheit(rawTemp);
+            float newHigh = useCelsius ? KelvinToCelsius(rawHigh) : KelvinToFarenheit(rawHigh);
+            float newLo   = useCelsius ? KelvinToCelsius(rawLo)   : KelvinToFarenheit(rawLo);
 
             String newIconToday = jsonDoc["weather"][0]["icon"].as<String>();
             auto dictEntry = GetWeatherIcons().find(newIconToday);
@@ -434,6 +439,7 @@ class PatternWeather : public EffectWithId<PatternWeather>
                 iconToday = newIconToday;
                 iconTodayFile = newIconFile;
                 temperature = newTemp;
+                temperatureIsCelsius = useCelsius;
                 highToday   = newHigh;
                 loToday     = newLo;
                 if (0 < jsonDoc["main"]["temp"])
@@ -608,15 +614,14 @@ public:
     }
 
     // Map a temperature to a hue-based color: cold=blue -> mild=green -> warm=orange -> hot=red
-    static CRGB tempToColor(float temp)
+    static CRGB tempToColor(float temp, bool isCelsius)
     {
-        const bool c = g_ptrSystem->GetDeviceConfig().UseCelsius();
-        if (temp < (c ?  0.0f : 32.0f)) return CRGB( 80,  80, 255);  // freezing - blue
-        if (temp < (c ? 10.0f : 50.0f)) return CRGB(  0, 180, 255);  // cold     - cyan
-        if (temp < (c ? 18.0f : 65.0f)) return CRGB(  0, 230, 120);  // mild     - green
-        if (temp < (c ? 27.0f : 80.0f)) return CRGB(255, 220,   0);  // warm     - yellow
-        if (temp < (c ? 35.0f : 95.0f)) return CRGB(255, 120,   0);  // hot      - orange
-        return                                 CRGB(255,  30,   0);  // very hot - red
+        if (temp < (isCelsius ?  0.0f : 32.0f)) return CRGB( 80,  80, 255);  // freezing - blue
+        if (temp < (isCelsius ? 10.0f : 50.0f)) return CRGB(  0, 180, 255);  // cold     - cyan
+        if (temp < (isCelsius ? 18.0f : 65.0f)) return CRGB(  0, 230, 120);  // mild     - green
+        if (temp < (isCelsius ? 27.0f : 80.0f)) return CRGB(255, 220,   0);  // warm     - yellow
+        if (temp < (isCelsius ? 35.0f : 95.0f)) return CRGB(255, 120,   0);  // hot      - orange
+        return                                         CRGB(255,  30,   0);  // very hot - red
     }
 
     // Draw a weather-condition animation overlaid on one icon panel.
@@ -751,6 +756,7 @@ public:
         String localLocationName;
         bool localDataReady = false;
         float localTemp = 0.0f;
+        bool localTempIsCelsius = false;
         float localHighToday = 0.0f;
         float localLoToday = 0.0f;
         float localHighTomorrow = 0.0f;
@@ -766,6 +772,7 @@ public:
             localLocationName = strLocationName;
             localDataReady = dataReady;
             localTemp = temperature;
+            localTempIsCelsius = temperatureIsCelsius;
             localHighToday = highToday;
             localLoToday = loToday;
             localHighTomorrow = highTomorrow;
@@ -832,6 +839,7 @@ public:
                 else if (_animFrame % 4 == 0)
                     _scrollPos--;
 
+                g()->setTextWrap(false);
                 g()->setCursor(_scrollPos, fontHeight);
                 g()->print(name);
             }
@@ -845,7 +853,7 @@ public:
                 drawHeaderColumn(x);
 
             g()->setCursor(tempX, fontHeight);
-            g()->setTextColor(g()->to16bit(tempToColor(localTemp)));
+            g()->setTextColor(g()->to16bit(tempToColor(localTemp, localTempIsCelsius)));
             g()->print(strTemp);
         }
 

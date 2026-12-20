@@ -27,6 +27,7 @@ class PatternSMSnow : public EffectWithId<PatternSMSnow>
         float   driftAmp   = 0.08f;  // peak horizontal drift in pixels per frame
         uint8_t brightness = 200;    // 160 - 255
         bool    large = false;       // true -> 5-pixel cross; false -> single pixel
+        bool    resting = false;     // true while resting on the bottom row
         int     accumCounter = 0;    // frames spent resting at the bottom
     };
 
@@ -43,6 +44,7 @@ class PatternSMSnow : public EffectWithId<PatternSMSnow>
         f.driftAmp     = f.speedY * (0.2f + static_cast<float>(random8(100)) / 333.0f); // 20-50% of fall speed
         f.brightness   = random8(160, 255);
         f.large        = (random8(4) == 0);                                     // ~25 % large
+        f.resting      = false;
         f.accumCounter = 0;
     }
 
@@ -99,6 +101,15 @@ class PatternSMSnow : public EffectWithId<PatternSMSnow>
                 continue;
             }
 
+            if (f.resting)
+            {
+                // Rest at the bottom row for kAccumFrames, then recycle
+                if (++f.accumCounter >= kAccumFrames)
+                    resetFlake(f);
+                drawFlake(f);
+                continue;
+            }
+
             // Update horizontal drift
             f.driftPhase += f.driftSpeed;
             f.x          += std::sinf(f.driftPhase) * f.driftAmp;
@@ -114,10 +125,9 @@ class PatternSMSnow : public EffectWithId<PatternSMSnow>
 
             if (f.y >= static_cast<float>(MATRIX_HEIGHT))
             {
-                // Rest at the bottom row for kAccumFrames, then recycle
                 f.y = static_cast<float>(MATRIX_HEIGHT - 1);
-                if (++f.accumCounter >= kAccumFrames)
-                    resetFlake(f);
+                f.resting = true;
+                f.accumCounter = 1;
             }
 
             drawFlake(f);

@@ -458,7 +458,9 @@ void LoadEffectFactories()
             Effect<PatternPinwheel>(),
             Effect<PatternSunburst>(),
             Effect<PatternClock>(),
+#if (MATRIX_WIDTH >= 64) && (MATRIX_HEIGHT >= 32)
             Effect<PatternFlipClock>(),
+#endif
             Effect<PatternAlienText>(),
             Effect<PatternBounce>(),
             Effect<PatternWave>(),
