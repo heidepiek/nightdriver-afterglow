@@ -774,9 +774,9 @@ public:
 
         g()->fillScreen(BLACK16);
 
-        // Animated gradient header bar (rows 0-8): slow breathing blue-to-indigo gradient
+        // Helper to paint the animated gradient header column at x (rows 0-8)
         const uint8_t pulse = beatsin8(12, 55, 130);
-        for (int x = 0; x < MATRIX_WIDTH; x++)
+        auto drawHeaderColumn = [&](int x)
         {
             const uint8_t t  = static_cast<uint8_t>((x * 255) / std::max(1, MATRIX_WIDTH - 1));
             const uint8_t bv = lerp8by8(pulse, pulse / 2, t);
@@ -785,11 +785,26 @@ public:
             const CRGB hc(rv, gv, bv);
             for (int y = 0; y <= 8 && y < MATRIX_HEIGHT; y++)
                 g()->leds[XY(x, y)] = hc;
-        }
+        };
+
+        // Animated gradient header bar (rows 0-8): slow breathing blue-to-indigo gradient
+        for (int x = 0; x < MATRIX_WIDTH; x++)
+            drawHeaderColumn(x);
 
         g()->setFont(&Apple5x7);
 
-        // Print the town/city name (truncated or scrolling)
+        // Prepare current temperature text so we can reserve its right-side box cleanly
+        String strTemp;
+        int tempX = MATRIX_WIDTH;
+        int marqueeRight = MATRIX_WIDTH;
+        if (localDataReady)
+        {
+            strTemp = String(static_cast<int>(localTemp));
+            tempX = MATRIX_WIDTH - fontWidth * static_cast<int>(strTemp.length()) - 1;
+            marqueeRight = std::max(0, tempX - 2);
+        }
+
+        // Print the town/city name (truncated or scrolling, masked out of the temperature box)
         const bool noKey = g_ptrSystem->GetDeviceConfig().GetOpenWeatherAPIKey().isEmpty();
         if (noKey)
         {
@@ -799,8 +814,7 @@ public:
         }
         else
         {
-            const int tempReserve = 4 * fontWidth + 2;
-            const int maxCityChars = (MATRIX_WIDTH - tempReserve - 2) / fontWidth;
+            const int maxCityChars = std::max(0, (marqueeRight - 2) / fontWidth);
 
             String name = localLocationName.isEmpty() ? localShowLocation : localLocationName;
             name.toUpperCase();
@@ -814,7 +828,7 @@ public:
             else
             {
                 if (_scrollPos <= -static_cast<int16_t>(name.length() * fontWidth))
-                    _scrollPos = MATRIX_WIDTH;
+                    _scrollPos = marqueeRight;
                 else if (_animFrame % 4 == 0)
                     _scrollPos--;
 
@@ -823,26 +837,37 @@ public:
             }
         }
 
-        // Display current temperature, right-justified and color-coded
+        // Repaint the header gradient over the reserved temperature box so scrolling text
+        // never bleeds into or behind the current temperature digits.
         if (localDataReady)
         {
-            String strTemp(static_cast<int>(localTemp));
-            const int tx = MATRIX_WIDTH - fontWidth * static_cast<int>(strTemp.length()) - 1;
-            g()->setCursor(tx, fontHeight);
+            for (int x = marqueeRight; x < MATRIX_WIDTH; x++)
+                drawHeaderColumn(x);
+
+            g()->setCursor(tempX, fontHeight);
             g()->setTextColor(g()->to16bit(tempToColor(localTemp)));
             g()->print(strTemp);
         }
 
-        // Draw the weather icons
+        // Draw the weather icons (centered inside each half-panel on tall panels like 64x64)
+        const int16_t iconAreaTop    = 10;
+        const int16_t iconAreaBottom = MATRIX_HEIGHT - (2 * fontHeight + 2);
+        const int16_t iconSize       = 16;
+        const int16_t iconY          = (MATRIX_HEIGHT > 32)
+                                           ? (iconAreaTop + std::max<int16_t>(0, (iconAreaBottom - iconAreaTop - iconSize) / 2))
+                                           : iconAreaTop;
+        const int16_t leftIconX      = (MATRIX_HEIGHT > 32) ? std::max(0, (xHalf - iconSize) / 2) : 0;
+        const int16_t rightIconX     = (MATRIX_HEIGHT > 32) ? (xHalf + 1 + std::max(0, (MATRIX_WIDTH - xHalf - 1 - iconSize) / 2)) : (xHalf + 1);
+
         if (localIconTodayFile)
         {
-            if (JDR_OK != TJpgDec.drawJpg(0, 10, localIconTodayFile->contents, localIconTodayFile->length))
+            if (JDR_OK != TJpgDec.drawJpg(leftIconX, iconY, localIconTodayFile->contents, localIconTodayFile->length))
                 debugW("Could not display icon %s", localIconTodayStr.c_str());
         }
 
         if (localIconTomorrowFile)
         {
-            if (JDR_OK != TJpgDec.drawJpg(xHalf + 1, 10, localIconTomorrowFile->contents, localIconTomorrowFile->length))
+            if (JDR_OK != TJpgDec.drawJpg(rightIconX, iconY, localIconTomorrowFile->contents, localIconTomorrowFile->length))
                 debugW("Could not display icon %s", localIconTomorrowStr.c_str());
         }
 

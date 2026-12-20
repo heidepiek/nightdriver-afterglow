@@ -73,12 +73,18 @@ class PatternSwirl : public EffectWithId<PatternSwirl>
 
     void drawAt(int i, int j, CRGB color)
     {
-        g()->leds[XY(i, j - 1)] += color;
-        g()->leds[XY(i, j + 1)] += color;
-        g()->leds[XY(i - 1, j)] += color;
-        g()->leds[XY(i + 1, j)] += color;
+        auto graphics = g();
+        auto addIfValid = [&](int x, int y, const CRGB& c)
+        {
+            if (graphics->isValidPixel(x, y))
+                graphics->leds[XY(x, y)] += c;
+        };
+        addIfValid(i, j - 1, color);
+        addIfValid(i, j + 1, color);
+        addIfValid(i - 1, j, color);
+        addIfValid(i + 1, j, color);
         color.maximizeBrightness();
-        g()->leds[XY(i, j)] += color;
+        addIfValid(i, j, color);
     }
 
     void Draw() override
@@ -104,8 +110,8 @@ class PatternSwirl : public EffectWithId<PatternSwirl>
 
         drawAt(i, j, graphics->ColorFromCurrentPalette(ms / 11));
         drawAt(i, j, graphics->ColorFromCurrentPalette(ms / 11));
-        drawAt(j * 2, i / 2, graphics->ColorFromCurrentPalette(ms / 13));
-        drawAt(nj * 2, ni / 2, graphics->ColorFromCurrentPalette(ms / 29));
+        drawAt((j * MATRIX_WIDTH) / MATRIX_HEIGHT, (i * MATRIX_HEIGHT) / MATRIX_WIDTH, graphics->ColorFromCurrentPalette(ms / 13));
+        drawAt((nj * MATRIX_WIDTH) / MATRIX_HEIGHT, (ni * MATRIX_HEIGHT) / MATRIX_WIDTH, graphics->ColorFromCurrentPalette(ms / 29));
         drawAt(ni, nj, graphics->ColorFromCurrentPalette(ms / 17));
         drawAt(i, nj, graphics->ColorFromCurrentPalette(ms / 37));
         drawAt(ni, j, graphics->ColorFromCurrentPalette(ms / 41));
