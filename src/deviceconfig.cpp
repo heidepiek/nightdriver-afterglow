@@ -46,9 +46,11 @@
 
 #include "deviceconfig.h"
 #include "effectmanager.h"
+#include "gfxbase.h"
 #include "jsonserializer.h"
 #include "string_utils.h"
 #include "systemcontainer.h"
+#include "systemhardwarehub.h"
 
 extern const char timezones_start[] asm("_binary_config_timezones_json_start");
 
@@ -211,6 +213,7 @@ bool DeviceConfig::SerializeToJSON(JsonObject& jsonObject, bool includeSensitive
     jsonDoc[SecondColorTag] = secondColor;
     jsonDoc[TempOffsetTag] = tempOffset;
     jsonDoc[AutoOrientationTag] = autoOrientation;
+    jsonDoc[DisplayRotationTag] = displayRotation;
     jsonDoc[TapDetectionTag] = tapDetection;
     #if ENABLE_WIFI
     jsonDoc[PortalTimeoutSecondsTag] = portalTimeoutSeconds;
@@ -268,6 +271,8 @@ bool DeviceConfig::DeserializeFromJSON(const JsonObjectConst& jsonObject, bool s
     SetIfPresentIn(jsonObject, secondColor, SecondColorTag);
     SetIfPresentIn(jsonObject, tempOffset, TempOffsetTag);
     SetIfPresentIn(jsonObject, autoOrientation, AutoOrientationTag);
+    SetIfPresentIn(jsonObject, displayRotation, DisplayRotationTag);
+    displayRotation &= 0x03;
     SetIfPresentIn(jsonObject, tapDetection, TapDetectionTag);
     #if ENABLE_WIFI
     bool portalTimeoutPresent = jsonObject[PortalTimeoutSecondsTag].is<uint32_t>();
@@ -462,6 +467,17 @@ const std::vector<std::reference_wrapper<SettingSpec>>& DeviceConfig::GetSetting
             "Automatically rotate display 180 degrees based on accelerometer gravity.",
             SettingSpec::SettingType::Boolean
         );
+
+        #if USE_MATRIX
+        settingSpecs.emplace_back(
+            DisplayRotationTag,
+            "Display rotation",
+            "Display rotation step: 0 (0 deg), 1 (90 deg), 2 (180 deg), 3 (270 deg).",
+            SettingSpec::SettingType::Integer,
+            0,
+            3
+        );
+        #endif
 
         settingSpecs.emplace_back(
             TapDetectionTag,
@@ -742,6 +758,36 @@ void DeviceConfig::SetTempOffset(float newTempOffset)
 void DeviceConfig::SetAutoOrientation(bool newAutoOrientation)
 {
     SetAndSave(autoOrientation, newAutoOrientation);
+}
+
+void DeviceConfig::SetDisplayRotation(uint8_t newDisplayRotation)
+{
+    const uint8_t masked = static_cast<uint8_t>(newDisplayRotation & 0x03);
+    bool changed = false;
+
+    if (displayRotation != masked)
+    {
+        displayRotation = masked;
+        changed = true;
+    }
+
+    #if HAS_SYSTEM_HARDWARE_HUB
+    if (autoOrientation)
+    {
+        autoOrientation = false;
+        changed = true;
+    }
+    #endif
+
+    if (changed)
+        SaveToJSON();
+
+    if (g_ptrSystem && g_ptrSystem->HasDevices())
+    {
+        for (auto &dev : g_ptrSystem->GetDevices())
+            dev->setRotation(masked);
+    }
+    SystemHardwareHub::Instance().SetCurrentRotation(masked);
 }
 
 void DeviceConfig::SetTapDetection(bool newTapDetection)

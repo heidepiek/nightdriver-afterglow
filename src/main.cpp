@@ -602,6 +602,20 @@ void setup()
         WS281xGFX::InitializeHardware(devices);
     #endif
 
+    #if USE_MATRIX
+        if (g_ptrSystem->HasDeviceConfig())
+        {
+            const uint8_t savedRotation = g_ptrSystem->GetDeviceConfig().GetDisplayRotation() & 0x03;
+            SystemHardwareHub::Instance().SetCurrentRotation(savedRotation);
+            if (savedRotation != 0)
+            {
+                for (auto& dev : devices)
+                    dev->setRotation(savedRotation);
+                debugI("Applied persisted display rotation step %u", savedRotation);
+            }
+        }
+    #endif
+
     // Initialize all the built-in effects
 
     // Due to the nature of how FastLED compiles, the LED_PINx must be passed as a literal, not a variable (template stuff)

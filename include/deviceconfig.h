@@ -174,6 +174,7 @@ class DeviceConfig : public IJSONSerializable
     CRGB    secondColor = CRGB::Red;
     float   tempOffset = 0.0f;
     bool    autoOrientation = true;
+    uint8_t displayRotation = 0; // 0 = 0 deg, 1 = 90 deg, 2 = 180 deg, 3 = 270 deg
     bool    tapDetection = true;
     std::vector<StripConfig> strips;
 
@@ -233,6 +234,7 @@ class DeviceConfig : public IJSONSerializable
     static constexpr const char * SecondColorTag = NAME_OF(secondColor);
     static constexpr const char * TempOffsetTag = NAME_OF(tempOffset);
     static constexpr const char * AutoOrientationTag = NAME_OF(autoOrientation);
+    static constexpr const char * DisplayRotationTag = NAME_OF(displayRotation);
     static constexpr const char * TapDetectionTag = NAME_OF(tapDetection);
     static constexpr const char * StripsTag = "strips";
     #if ENABLE_WIFI
@@ -316,6 +318,9 @@ class DeviceConfig : public IJSONSerializable
 
     bool GetAutoOrientation() const { return autoOrientation; }
     void SetAutoOrientation(bool newAutoOrientation);
+
+    uint8_t GetDisplayRotation() const { return displayRotation; }
+    void SetDisplayRotation(uint8_t newDisplayRotation);
 
     bool GetTapDetection() const { return tapDetection; }
     void SetTapDetection(bool newTapDetection);
