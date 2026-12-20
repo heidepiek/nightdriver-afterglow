@@ -523,7 +523,7 @@ public:
         int x = 0;
         int y = 24;
         int w = MATRIX_WIDTH;
-        int h = MATRIX_HEIGHT - y;
+        int h = MATRIX_HEIGHT - y - 1;
         int n = std::min(static_cast<size_t>(MATRIX_WIDTH), currentStock.points.size());
 
         if (n > 0)

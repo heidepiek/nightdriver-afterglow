@@ -1030,11 +1030,15 @@ void GFXBase::BresenhamLine(int x0, int y0, int x1, int y1, CRGB color, bool bMe
 
     int err = dx - dy; // Initial error term
 
+    // A matrix rectangle is convex, so if both endpoints are in bounds,
+    // every integer point generated between them is also in bounds.
+    const bool bothEndpointsValid = isValidPixel(x0, y0) && isValidPixel(x1, y1);
+
     while (true)
     {
-        int index = XY(x0, y0);
-        if (isValidPixel(index))
+        if (bothEndpointsValid || isValidPixel(x0, y0))
         {
+            const int index = XY(x0, y0);
             // Optimization opportunity: unswtitch bMerge into another function
             leds[index] = bMerge ? leds[index] + color : color;
         }
