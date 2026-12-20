@@ -890,15 +890,18 @@ public:
         {
             // Loading: three pulsing dots centered between header (0..8) and day labels
             const int dotAreaTop    = 9;
-            const int dotAreaBottom = std::max(dotAreaTop, MATRIX_HEIGHT - fontHeight - 1);
-            const int dotY          = std::min(MATRIX_HEIGHT - 1, std::max(0, (dotAreaTop + dotAreaBottom) / 2));
-            const int dotX0 = MATRIX_WIDTH / 2 - 4;
-            for (int d = 0; d < 3; d++)
+            const int dotAreaBottom = MATRIX_HEIGHT - fontHeight - 1;
+            if (dotAreaBottom >= dotAreaTop)
             {
-                const uint8_t db = beatsin8(8, 40, 200, static_cast<uint16_t>(d * 85));
-                const int dx = dotX0 + d * 4;
-                if (g()->isValidPixel(dx, dotY))
-                    g()->leds[XY(dx, dotY)] = CRGB(0, db / 2, db);
+                const int dotY  = std::min(MATRIX_HEIGHT - 1, std::max(0, (dotAreaTop + dotAreaBottom) / 2));
+                const int dotX0 = MATRIX_WIDTH / 2 - 4;
+                for (int d = 0; d < 3; d++)
+                {
+                    const uint8_t db = beatsin8(8, 40, 200, static_cast<uint16_t>(d * 85));
+                    const int dx = dotX0 + d * 4;
+                    if (g()->isValidPixel(dx, dotY))
+                        g()->leds[XY(dx, dotY)] = CRGB(0, db / 2, db);
+                }
             }
         }
 
