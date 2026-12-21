@@ -147,7 +147,7 @@ const AreaStat = props => {
                 <ResponsiveContainer width="100%" height="100%">
                     <AreaChart
                         data={lastStates}
-                        margin={{ top: 4, right: 6, left: detail ? 0 : -24, bottom: 0 }}
+                        margin={{ top: 4, right: 6, left: 0, bottom: 0 }}
                         stackOffset={isStacked ? "expand" : undefined}>
                         <defs>
                             {activeEntries.map(([key], idx) => {

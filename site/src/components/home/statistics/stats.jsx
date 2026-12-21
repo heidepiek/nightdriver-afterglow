@@ -153,7 +153,8 @@ const StatsPanel = ({ open, addNotification }) => {
                     },
                     idleField: "Free",
                     headerFields: ["Total", "Min Free"],
-                    ignored: ["Total", "Min Free"]
+                    ignored: ["Total", "Min Free"],
+                    formatValue: formatBytes
                 },
                 "DMA Heap": {
                     stat: {
@@ -164,7 +165,8 @@ const StatsPanel = ({ open, addNotification }) => {
                     },
                     idleField: "Free",
                     headerFields: ["Total", "Largest Block"],
-                    ignored: ["Total", "Largest Block"]
+                    ignored: ["Total", "Largest Block"],
+                    formatValue: formatBytes
                 }
             };
 
@@ -178,7 +180,8 @@ const StatsPanel = ({ open, addNotification }) => {
                     },
                     idleField: "Free",
                     headerFields: ["Total", "Min Free"],
-                    ignored: ["Total", "Min Free"]
+                    ignored: ["Total", "Min Free"],
+                    formatValue: formatBytes
                 };
             }
 
