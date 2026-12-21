@@ -15,7 +15,7 @@ Import("env")  # type: ignore[name-defined]  # noqa: F821
 def _get_git_version(project_dir: str) -> str:
     try:
         out = subprocess.check_output(
-            ["git", "describe", "--tags", "--always", "--dirty"],
+            ["git", "describe", "--always", "--dirty"],
             cwd=project_dir,
             stderr=subprocess.DEVNULL,
             text=True,
