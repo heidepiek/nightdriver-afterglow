@@ -24,20 +24,11 @@
 //
 // Description:
 //
-//    Keeps track of CPU idle time and other stats.  Basic premise here
-//    is that it creates an idle task on each core that burn any cycles they
-//    can get.  They run at 1 above the system's own idle task priority so as
-//    to not timeslice with them.
-//
-//    Since this totally starves those system idle tasks, the watchdog must
-//    be turned off for them, which we do in begin().  We then turn the
-//    watchdog on for our own idle tasks, and feed the watchdog in
-//    ProcessIdleTime as we consume all available idle time.
-//
-//    Historically, starving the system idle tasks meant vTaskDelete(NULL) memory
-//    was never reclaimed. ProcessIdleTime() now yields for 1 FreeRTOS tick per
-//    measurement window so prvIdleTask (priority 0) can reap terminated tasks.
-//
+//    Keeps track of CPU idle time and other stats using FreeRTOS's built-in
+//    per-core idle runtime counters (CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS).
+//    A lightweight 1 Hz esp_timer samples each core's idle counter delta and
+//    checks the loop/draw software watchdog heartbeats — allowing the real
+//    FreeRTOS IDLE tasks to sleep in WFI with zero busy-spinning or starvation.
 //
 // History:     Jul-12-2018         Davepl      Created
 //              Apr-29-2019         Davepl      Adapted from BigBlueLCD project
@@ -47,7 +38,9 @@
 #include "globals.h"
 
 #include <Arduino.h>
+#include <atomic>
 #include <esp_arduino_version.h>
+#include <esp_timer.h>
 #include <freertos/task.h>
 #include <utility>
 
@@ -69,72 +62,61 @@ class LEDStripEffect;
 #define REMOTE_STACK_SIZE  4096
 #define SCREEN_STACK_SIZE  8192
 
-class IdleTask
-{
-  private:
-
-    float _idleRatio = 0;
-    unsigned long _lastMeasurement;
-
-    const int kMillisPerLoop = 1;
-    const int kMillisPerCalc = 1000;
-
-    unsigned long counter = 0;
-
-  public:
-
-    void ProcessIdleTime();
-
-    IdleTask() : _lastMeasurement(millis())
-    {
-    }
-
-    // GetCPUUsage
-    //
-    // Returns 100 less the amount of idle time that we were able to squander.
-
-    float GetCPUUsage() const;
-
-    // Stub entry point for calling into it without a THIS pointer
-
-    static void IdleTaskEntry(void * that)
-    {
-        IdleTask * pTask = (IdleTask *)that;
-        pTask->ProcessIdleTime();
-    }
-};
-
 // TaskManager
 //
-// TaskManager runs two tasks at just over idle priority that do nothing but try to burn CPU, and they
-// keep track of how much they can burn.   It's assumed that everything else runs at a higher priority
-// and thus they "starve" the idle tasks when doing work.
+// TaskManager samples FreeRTOS's per-core idle runtime counters once per second
+// via an esp_timer callback (no busy-spin idle tasks) and supervises the loop
+// and draw software watchdog heartbeats.
 
 class TaskManager
 {
 protected:
-    TaskHandle_t _hIdle0 = nullptr;
-    TaskHandle_t _hIdle1 = nullptr;
+    static constexpr uint64_t kMonitorIntervalUs = 1000000ULL;
 
-    IdleTask _taskIdle0;
-    IdleTask _taskIdle1;
+    esp_timer_handle_t _monitorTimer = nullptr;
+    configRUN_TIME_COUNTER_TYPE _prevTotal = 0;
+    configRUN_TIME_COUNTER_TYPE _prevIdle0 = 0;
+    std::atomic<float> _cpuUsage0{0.0f};
+#if CONFIG_FREERTOS_NUMBER_OF_CORES > 1
+    configRUN_TIME_COUNTER_TYPE _prevIdle1 = 0;
+    std::atomic<float> _cpuUsage1{0.0f};
+#endif
+
+    static void MonitorTimerCallback(void* arg);
+    void SampleCPUAndCheckWatchdog();
 
 public:
 
     float GetCPUUsagePercent(int iCore = -1) const
     {
         if (iCore < 0)
-            return (_taskIdle0.GetCPUUsage() + _taskIdle1.GetCPUUsage()) / 2;
+        {
+#if CONFIG_FREERTOS_NUMBER_OF_CORES > 1
+            return (_cpuUsage0.load(std::memory_order_relaxed) + _cpuUsage1.load(std::memory_order_relaxed)) / 2.0f;
+#else
+            return _cpuUsage0.load(std::memory_order_relaxed);
+#endif
+        }
         else if (iCore == 0)
-            return _taskIdle0.GetCPUUsage();
+        {
+            return _cpuUsage0.load(std::memory_order_relaxed);
+        }
         else if (iCore == 1)
-            return _taskIdle1.GetCPUUsage();
+        {
+#if CONFIG_FREERTOS_NUMBER_OF_CORES > 1
+            return _cpuUsage1.load(std::memory_order_relaxed);
+#else
+            return 0.0f;
+#endif
+        }
         else
+        {
             Panic("Invalid core passed to GetCPUUsagePercentCPU");
+        }
     }
 
-    TaskManager()
-    = default;
+    TaskManager() = default;
+    virtual ~TaskManager();
 
     // CheckHeap
     //

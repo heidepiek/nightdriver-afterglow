@@ -13,6 +13,9 @@
 //---------------------------------------------------------------------------
 
 #include "globals.h"
+
+#include <algorithm>
+
 #include "ledstripeffect.h"
 #include "nd_network.h"
 #include "nd_panic.h"
@@ -44,89 +47,96 @@ namespace
 #define CONFIG_FREERTOS_NUMBER_OF_CORES 2
 #endif
 
-void IdleTask::ProcessIdleTime()
+TaskManager::~TaskManager()
 {
-    _lastMeasurement = millis();
-    counter = 0;
-
-    // We need to whack the watchdog so we delay in smaller bites until we've used up all the time
-
-    while (true)
+    if (_monitorTimer != nullptr)
     {
-        int delta = millis() - _lastMeasurement;
-        if (delta >= kMillisPerCalc)
+        esp_timer_stop(_monitorTimer);
+        esp_timer_delete(_monitorTimer);
+        _monitorTimer = nullptr;
+    }
+}
+
+void TaskManager::MonitorTimerCallback(void* arg)
+{
+    static_cast<TaskManager*>(arg)->SampleCPUAndCheckWatchdog();
+}
+
+void TaskManager::SampleCPUAndCheckWatchdog()
+{
+    const configRUN_TIME_COUNTER_TYPE nowTotal = portGET_RUN_TIME_COUNTER_VALUE();
+    const configRUN_TIME_COUNTER_TYPE totalDelta = static_cast<configRUN_TIME_COUNTER_TYPE>(nowTotal - _prevTotal);
+    _prevTotal = nowTotal;
+
+    if (totalDelta > 0)
+    {
+        const configRUN_TIME_COUNTER_TYPE nowIdle0 = ulTaskGetIdleRunTimeCounterForCore(0);
+        const configRUN_TIME_COUNTER_TYPE idle0Delta = static_cast<configRUN_TIME_COUNTER_TYPE>(nowIdle0 - _prevIdle0);
+        _prevIdle0 = nowIdle0;
+        const float idle0Frac = std::clamp(static_cast<float>(idle0Delta) / static_cast<float>(totalDelta), 0.0f, 1.0f);
+        _cpuUsage0.store((1.0f - idle0Frac) * 100.0f, std::memory_order_relaxed);
+
+#if CONFIG_FREERTOS_NUMBER_OF_CORES > 1
+        const configRUN_TIME_COUNTER_TYPE nowIdle1 = ulTaskGetIdleRunTimeCounterForCore(1);
+        const configRUN_TIME_COUNTER_TYPE idle1Delta = static_cast<configRUN_TIME_COUNTER_TYPE>(nowIdle1 - _prevIdle1);
+        _prevIdle1 = nowIdle1;
+        const float idle1Frac = std::clamp(static_cast<float>(idle1Delta) / static_cast<float>(totalDelta), 0.0f, 1.0f);
+        _cpuUsage1.store((1.0f - idle1Frac) * 100.0f, std::memory_order_relaxed);
+#endif
+    }
+
+    // Software watchdog supervisor check
+    if (!g_Values.UpdateStarted)
+    {
+        const uint32_t now = millis();
+        const uint32_t lastLoop = g_Values.LastLoopHeartbeat.load(std::memory_order_relaxed);
+        const uint32_t lastDraw = g_Values.LastDrawHeartbeat.load(std::memory_order_relaxed);
+
+        // We use signed 32-bit subtraction (int32_t) to prevent false watchdog triggers.
+        // Since the loop/draw threads run on Core 1 and this supervisor runs on Core 0,
+        // the other core might write a slightly newer millis() heartbeat after 'now' was
+        // sampled here. Under unsigned subtraction, this causes (now - lastLoop) to underflow
+        // to a massive value (~4294967295), triggering a false reboot. Casting the delta to
+        // int32_t correctly yields a negative difference (e.g. -1 ms), which is safely ignored.
+        if (lastLoop != 0 && static_cast<int32_t>(now - lastLoop) > 30000)
         {
-            // We've used up all the time, so calculate the idle ratio and reset the counter
-            _idleRatio = ((float) counter  / delta);
-            // Yield for 1 FreeRTOS tick to let the real FreeRTOS idle task (prvIdleTask at priority 0) run.
-            // In FreeRTOS, prvCheckTasksWaitingTermination() runs inside the system idle task to free memory
-            // (TCBs, stacks) for tasks that called vTaskDelete(NULL). Because IdleTask runs at tskIDLE_PRIORITY + 1,
-            // without this periodic yield, priority 0 is 100% starved, stranding deleted task memory forever.
-            vTaskDelay(1);
-
-            _lastMeasurement = millis();
-            counter = 0;
-
-            // Software watchdog supervisor check
-            if (!g_Values.UpdateStarted)
-            {
-                uint32_t now = millis();
-                uint32_t lastLoop = g_Values.LastLoopHeartbeat.load(std::memory_order_relaxed);
-                uint32_t lastDraw = g_Values.LastDrawHeartbeat.load(std::memory_order_relaxed);
-
-                // We use signed 32-bit subtraction (int32_t) to prevent false watchdog triggers.
-                // Since the loop/draw threads run on Core 1 and this supervisor runs on Core 0,
-                // the other core might write a slightly newer millis() heartbeat after 'now' was
-                // sampled here. Under unsigned subtraction, this causes (now - lastLoop) to underflow
-                // to a massive value (~4294967295), triggering a false reboot. Casting the delta to
-                // int32_t correctly yields a negative difference (e.g. -1 ms), which is safely ignored.
-                if (lastLoop != 0 && (int32_t)(now - lastLoop) > 30000)
-                {
-                    Serial.printf("!!! WATCHDOG DETECTED LOOP THREAD HANG !!! (Last heartbeat: %lu ms ago). Restarting...\n", (unsigned long)(now - lastLoop));
-                    delay(1000);
-                    ESP.restart();
-                }
-
-                if (lastDraw != 0 && (int32_t)(now - lastDraw) > 30000)
-                {
-                    Serial.printf("!!! WATCHDOG DETECTED DRAW THREAD HANG !!! (Last heartbeat: %lu ms ago). Restarting...\n", (unsigned long)(now - lastDraw));
-                    delay(1000);
-                    ESP.restart();
-                }
-            }
+            Serial.printf("!!! WATCHDOG DETECTED LOOP THREAD HANG !!! (Last heartbeat: %lu ms ago). Restarting...\n",
+                          static_cast<unsigned long>(now - lastLoop));
+            ESP.restart();
         }
-        else
+
+        if (lastDraw != 0 && static_cast<int32_t>(now - lastDraw) > 30000)
         {
-            // Burn a little time and update the counter
-            delayMicroseconds(kMillisPerLoop*1000);
-            counter += kMillisPerLoop;
+            Serial.printf("!!! WATCHDOG DETECTED DRAW THREAD HANG !!! (Last heartbeat: %lu ms ago). Restarting...\n",
+                          static_cast<unsigned long>(now - lastDraw));
+            ESP.restart();
         }
     }
 }
 
-
-float IdleTask::GetCPUUsage() const
-{
-    // If the measurement failed to even get a chance to run, this core is maxed and there was no idle time
-
-    if (millis() - _lastMeasurement > kMillisPerCalc)
-        return 100.0f;
-
-    // Otherwise, whatever cycles we were able to burn in the idle loop counts as "would have been idle" time
-    return 100.0f-100*_idleRatio;
-}
-
 void TaskManager::begin()
 {
-    Serial.printf("Replacing Idle Tasks with TaskManager...\n");
-    // The idle tasks get created with a priority just ABOVE idle so that they steal idle time but nothing else.  They then
-    // measure how much time is "wasted" at that lower priority and deem it to have been free CPU
+    Serial.printf("Starting TaskManager CPU monitor (FreeRTOS runtime stats)...\n");
 
-    xTaskCreatePinnedToCore(IdleTask::IdleTaskEntry, "Idle0", IDLE_STACK_SIZE, &_taskIdle0, tskIDLE_PRIORITY + 1, &_hIdle0, 0);
+    _prevTotal = portGET_RUN_TIME_COUNTER_VALUE();
+    _prevIdle0 = ulTaskGetIdleRunTimeCounterForCore(0);
 #if CONFIG_FREERTOS_NUMBER_OF_CORES > 1
-    xTaskCreatePinnedToCore(IdleTask::IdleTaskEntry, "Idle1", IDLE_STACK_SIZE, &_taskIdle1, tskIDLE_PRIORITY + 1, &_hIdle1, 1);
+    _prevIdle1 = ulTaskGetIdleRunTimeCounterForCore(1);
 #endif
 
+    const esp_timer_create_args_t timerArgs = {
+        .callback = &TaskManager::MonitorTimerCallback,
+        .arg = this,
+        .dispatch_method = ESP_TIMER_TASK,
+        .name = "taskmgr_mon",
+        .skip_unhandled_events = true
+    };
+
+    if (esp_timer_create(&timerArgs, &_monitorTimer) != ESP_OK ||
+        esp_timer_start_periodic(_monitorTimer, kMonitorIntervalUs) != ESP_OK)
+    {
+        Panic("Failed to start TaskManager monitor timer!");
+    }
 }
 
 void TaskManager::CheckHeap()
@@ -141,8 +151,10 @@ String TaskManager::GetStackUsageSummary() const
 {
     String output;
 
-    AppendTaskStackUsage(output, "Idle0", _hIdle0, IDLE_STACK_SIZE);
-    AppendTaskStackUsage(output, "Idle1", _hIdle1, IDLE_STACK_SIZE);
+    AppendTaskStackUsage(output, "IDLE0", xTaskGetIdleTaskHandleForCore(0), configMINIMAL_STACK_SIZE);
+#if CONFIG_FREERTOS_NUMBER_OF_CORES > 1
+    AppendTaskStackUsage(output, "IDLE1", xTaskGetIdleTaskHandleForCore(1), configMINIMAL_STACK_SIZE);
+#endif
 
     return output;
 }

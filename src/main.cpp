@@ -199,6 +199,7 @@
 #if ENABLE_WIFI
 #include "improvserial.h"
 #endif
+#include "build_info.h"
 #include "interfaces.h"
 #include "jsonserializer.h"
 #include "ledbuffer.h"
@@ -289,8 +290,9 @@ void PrintOutputHeader()
             (unsigned int)FLASH_VERSION, cszSSID, (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getPsramSize(), (unsigned long)ESP.getFreePsram());
     debugI("ESP32 Clock Freq : %lu MHz", (unsigned long)ESP.getCpuFreqMHz());
     const esp_partition_t* running = esp_ota_get_running_partition();
-    debugI("App Partition    : %s, ELF SHA256: %s",
+    debugI("App Partition    : %s, Git: %s, ELF SHA256: %s",
            running ? running->label : "unknown",
+           kGitVersion,
            esp_app_get_elf_sha256_str());
 }
 

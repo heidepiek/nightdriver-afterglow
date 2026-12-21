@@ -1,53 +1,72 @@
 const statsStyle = {
     root: {
         display: "flex",
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignContent: "flex-start",
-        justifyContent: "flex-start",
-        alignItems: "stretch",
-        columnGap: "10px",
-        rowGap: "10px"
+        flexDirection: "column",
+        gap: "12px",
+        width: "100%"
     },
-    summaryStats: {
-        cursor: "pointer"
-    },
-    chartArea: {
+    toolbar: {
         display: "flex",
         flexDirection: "row",
-        flexWrap: "wrap",
-        alignContent: "flex-start",
-        justifyContent: "flex-start",
-        alignItems: "flex-start"
+        alignItems: "center",
+        justifyContent: "space-between",
+        width: "100%"
     },
-    chartHeader: {
+    topGrid: {
+        display: "grid",
+        gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
+        alignItems: "start",
+        gap: "12px",
+        width: "100%"
+    },
+    memoryGrid: (count) => ({
+        display: "grid",
+        gridTemplateColumns: {
+            xs: "1fr",
+            sm: count >= 2 ? "1fr 1fr" : "1fr",
+            lg: `repeat(${Math.max(1, count)}, 1fr)`
+        },
+        gap: "12px",
+        width: "100%"
+    }),
+    staticGrid: {
+        display: "grid",
+        gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr", md: "repeat(3, 1fr)" },
+        gap: "12px",
+        width: "100%"
+    },
+    section: {
         display: "flex",
         flexDirection: "column",
-        flexWrap: "wrap",
-        alignContent: "center",
-        justifyContent: "flex-start",
-        alignItems: "flex-start"
+        gap: "6px",
+        width: "100%",
+        minWidth: 0
     },
-    categoryStats:{
+    sectionHeader: {
         display: "flex",
         flexDirection: "row",
-        flexWrap: "wrap",
-        alignContent: "flex-start",
+        alignItems: "center",
         justifyContent: "space-between",
-        alignItems: "flex-start",
-        columnGap: "5px",
+        borderBottom: "1px solid",
+        borderColor: "divider",
+        paddingBottom: "2px"
+    },
+    card: {
+        display: "flex",
+        flexDirection: "row",
+        alignItems: "stretch",
+        gap: "8px",
+        padding: "8px",
+        border: "1px solid",
+        borderColor: "divider",
+        borderRadius: "4px",
+        cursor: "pointer",
+        minWidth: 0,
+        width: "100%",
+        boxSizing: "border-box"
     },
     hidden: {
         display: "none"
-    },
-    statCatergoryHeader: {
-        display: "flex",
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignContent: "flex-start",
-        justifyContent: "space-between",
-        alignItems: "center",
-        borderBottom: "solid 1px",
     }
 };
 
@@ -58,4 +77,4 @@ const statStyle = () => ({
     }
 });
 
-export {statStyle, statsStyle}
+export { statStyle, statsStyle };

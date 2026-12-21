@@ -222,9 +222,20 @@ public:
     {
         // Send data to the emulator's virtual serial port
 
-        if (data.size() != write(socket, data.data(), data.size()))
+        size_t totalSent = 0;
+        while (totalSent < data.size())
         {
-            debugW("Could not write to socket\n");
+            const ssize_t sent = write(socket, data.data() + totalSent, data.size() - totalSent);
+            if (sent > 0)
+            {
+                totalSent += static_cast<size_t>(sent);
+                continue;
+            }
+            if (sent < 0 && errno == EINTR)
+                continue;
+
+            debugW("Could not write to socket (sent %zu/%zu bytes: %s)\n",
+                   totalSent, data.size(), strerror(errno));
             return false;
         }
         return true;

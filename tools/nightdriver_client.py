@@ -334,6 +334,26 @@ class ColorClient:
             if self.verbose: print(f"capture_frames: Initial header invalid: {header:08x}")
             return []
 
+        if self.is_hex_display is None:
+            if width == height and width >= 3 and (width % 2) == 1:
+                hex_rings = (width + 1) // 2
+                hex_num_leds = 3 * hex_rings * (hex_rings - 1) + 1
+                hex_bytes = hex_num_leds * 3
+                probe_needed = (hex_bytes + 4) - len(self.internal_buffer)
+                if probe_needed > 0:
+                    probe_time = max(0.0, duration_seconds - (time.time() - start_time))
+                    more = self._get_data_from_queue(probe_needed, probe_time)
+                    if more:
+                        self.internal_buffer += more
+                if len(self.internal_buffer) >= hex_bytes + 4 and self.internal_buffer[hex_bytes:hex_bytes + 4] == b'DRLC':
+                    self.is_hex_display = True
+                    if self.verbose: print(f"capture_frames: Auto-detected hex display ({hex_num_leds} pixels inside {width}x{height} header).")
+                else:
+                    self.is_hex_display = False
+                    if self.verbose: print(f"capture_frames: Auto-detected rectangular display ({width}x{height}).")
+            else:
+                self.is_hex_display = False
+
         if self.is_hex_display:
             hex_rings = (width + 1) // 2
             num_leds = 3 * hex_rings * (hex_rings - 1) + 1
@@ -439,7 +459,6 @@ def frame_to_image(frame, scale, is_hex_display, layout, mapping):
     from PIL import Image, ImageDraw
     import math
 
-    
     if is_hex_display and len(frame['pixels']) == 271:
         hex_n = 10
         hex_coords = []
@@ -449,7 +468,7 @@ def frame_to_image(frame, scale, is_hex_display, layout, mapping):
             r2 = min(R, -q + R)
             for r in range(r1, r2 + 1):
                 hex_coords.append((q, r))
-                
+
         if layout == "pointy":
             rows = collections.defaultdict(list)
             for c in hex_coords:
@@ -460,12 +479,12 @@ def frame_to_image(frame, scale, is_hex_display, layout, mapping):
                 if i % 2 == 1:
                     row.reverse()
                 hex_coords.extend(row)
-                
+
             def axial_to_screen(q, r, radius):
                 x = radius * 3/2 * q
                 y = radius * math.sqrt(3) * (r + q/2)
                 return (x, y)
-                
+
             def get_hex_points(x, y, radius):
                 return [(x + radius * math.cos(math.radians(angle)), y + radius * math.sin(math.radians(angle))) for angle in range(0, 360, 60)]
         else:
@@ -478,33 +497,33 @@ def frame_to_image(frame, scale, is_hex_display, layout, mapping):
                 if i % 2 == 1:
                     row.reverse()
                 hex_coords.extend(row)
-                
+
             def axial_to_screen(q, r, radius):
                 x = radius * math.sqrt(3) * (q + r / 2.0)
                 y = radius * 3.0/2.0 * r
                 return (x, y)
-                
+
             def get_hex_points(x, y, radius):
                 return [(x + radius * math.cos(math.radians(angle)), y + radius * math.sin(math.radians(angle))) for angle in range(30, 390, 60)]
 
         HEX_RADIUS = 20 * (scale if scale else 1)
         PIXEL_GAP = 1 * (scale if scale else 1)
-        
+
         screen_coords = [axial_to_screen(q, r, HEX_RADIUS) for q, r in hex_coords]
         min_x = min(c[0] for c in screen_coords)
         max_x = max(c[0] for c in screen_coords)
         min_y = min(c[1] for c in screen_coords)
         max_y = max(c[1] for c in screen_coords)
-        
+
         screen_width = int(max_x - min_x + 2.5 * HEX_RADIUS)
         screen_height = int(max_y - min_y + 2.5 * HEX_RADIUS)
-        
+
         offset_x = -min_x + 1.5 * HEX_RADIUS
         offset_y = -min_y + 1.5 * HEX_RADIUS
-        
+
         img = Image.new('RGB', (screen_width, screen_height), (0,0,0))
         draw = ImageDraw.Draw(img)
-        
+
         for i, (q, r) in enumerate(hex_coords):
             if i < len(frame['pixels']):
                 color = tuple(frame['pixels'][i])
@@ -532,7 +551,7 @@ def frame_to_image(frame, scale, is_hex_display, layout, mapping):
                         pixel_index = panel_index * 256 + local_x * 16 + y
                 else:
                     pixel_index = y * frame['width'] + x
-                
+
                 if pixel_index < len(pixels):
                     mapped_pixels[y * frame['width'] + x] = tuple(pixels[pixel_index])
 
@@ -722,7 +741,17 @@ def create_contact_sheet(frames, output_filename, scale=None, verbose=False, is_
     sheet.save(sheet_filename)
     if verbose: print(f"create_contact_sheet: Saved contact sheet to {sheet_filename}")
 
-def live_view(host, layout="flat", verbose=False, gain=1.0, scale=None, mapping="row-major"):
+def _resolve_layout(requested_layout, detected_is_hex):
+    if requested_layout in ("flat", "pointy"):
+        return True, requested_layout
+    if requested_layout == "none":
+        return False, "none"
+    if detected_is_hex:
+        return True, "flat"
+    return False, "none"
+
+
+def live_view(host, layout="auto", verbose=False, gain=1.0, scale=None, mapping="row-major"):
     """
     Displays a live, real-time view of the device output.
     """
@@ -733,16 +762,18 @@ def live_view(host, layout="flat", verbose=False, gain=1.0, scale=None, mapping=
 
     PIXEL_GAP = 1
     DEFAULT_PIXEL_SCALE = scale if scale is not None else 10
-    
-    is_hex_display = (layout != "none")
 
-    with ColorClient(host, verbose=verbose, is_hex_display=is_hex_display) as client:
+    initial_is_hex = None if layout == "auto" else (layout != "none")
+
+    with ColorClient(host, verbose=verbose, is_hex_display=initial_is_hex) as client:
         # Get the first frame to determine the matrix size
         print("Waiting for first frame to determine matrix size...")
         frames = client.capture_frames(duration_seconds=1) # Capture a short moment to get a frame
         if not frames:
             print("Could not get a frame from the device.")
             return
+
+        is_hex_display, layout = _resolve_layout(layout, bool(client.is_hex_display))
 
         first_frame = frames[0]
         matrix_width = first_frame['width']
@@ -770,7 +801,7 @@ def live_view(host, layout="flat", verbose=False, gain=1.0, scale=None, mapping=
                 rows = collections.defaultdict(list)
                 for c in hex_coords:
                     rows[2 * c[1] + c[0]].append(c)
-                
+
                 hex_coords = []
                 for i, row_key in enumerate(sorted(rows.keys())):
                     row = sorted(rows[row_key], key=lambda c: c[0])
@@ -796,7 +827,7 @@ def live_view(host, layout="flat", verbose=False, gain=1.0, scale=None, mapping=
                 rows = collections.defaultdict(list)
                 for c in hex_coords:
                     rows[c[1]].append(c)
-                
+
                 hex_coords = []
                 for i, row_key in enumerate(sorted(rows.keys())):
                     row = sorted(rows[row_key], key=lambda c: c[0])
@@ -873,7 +904,7 @@ def live_view(host, layout="flat", verbose=False, gain=1.0, scale=None, mapping=
                     running = False
 
             latest_frames = client.capture_frames(duration_seconds=0.1)
-            
+
             if latest_frames:
                 frame = latest_frames[-1]
             elif 'frame' not in locals() or not frame:
@@ -1090,7 +1121,7 @@ def main():
     parser.add_argument("--save-contact-sheet", action="store_true", help="Save captured frames as a single contact sheet image.")
     parser.add_argument("--capture-all", action="store_true", help="Capture all effects and save them as GIFs.")
     parser.add_argument("--live-view", action="store_true", help="Display a live, real-time view of the device output.")
-    parser.add_argument("--hex-layout", type=str, default="flat", choices=["pointy", "flat"], help="Specify the hexagon layout for live view (pointy or flat). Default: flat.")
+    parser.add_argument("--hex-layout", type=str, default="auto", choices=["auto", "none", "pointy", "flat"], help="Specify the hexagon layout (auto, none, pointy, or flat). Default: auto.")
     parser.add_argument("--preview-gain", type=float, default=1.0, help="Brightness gain for live view (e.g., 2.0 to double brightness). Useful for previewing low-brightness settings.")
     parser.add_argument("--backup", metavar="FILENAME", help="Save the device configuration to a JSON file.")
     parser.add_argument("--restore", metavar="FILENAME", help="Restore the device configuration from a JSON file.")
@@ -1194,22 +1225,20 @@ def main():
             print(f"Capturing effect {effect_to_capture} for {args.duration} seconds...")
             print(f"Outputs: {', '.join(outputs)}")
             client.set_current_effect(effect_to_capture, width=16, height=16)
-            with ColorClient(args.host, verbose=args.verbose, is_hex_display=(args.hex_layout != "none"), gain=args.preview_gain) as color_client:
+            initial_is_hex = None if args.hex_layout == "auto" else (args.hex_layout != "none")
+            with ColorClient(args.host, verbose=args.verbose, is_hex_display=initial_is_hex, gain=args.preview_gain) as color_client:
                 frames = color_client.capture_frames(args.duration)
 
             if frames:
-                # Auto-detect hex layout based on pixel count, just like live_view
-                if len(frames[0]['pixels']) == 271 and args.hex_layout == 'none':
-                    if args.verbose: print("Auto-detecting hex layout (flat) based on 271 pixels.")
-                    args.hex_layout = 'flat'
-                    
-                create_animated_gif(frames, out_name, scale=args.scale, verbose=args.verbose, is_hex_display=(args.hex_layout != 'none'), layout=args.hex_layout, mapping=args.mapping)
+                effective_is_hex, effective_layout = _resolve_layout(args.hex_layout, bool(color_client.is_hex_display))
+
+                create_animated_gif(frames, out_name, scale=args.scale, verbose=args.verbose, is_hex_display=effective_is_hex, layout=effective_layout, mapping=args.mapping)
                 raw_filename = out_name.replace('.gif', '.raw')
                 save_raw_frames(frames, raw_filename, verbose=args.verbose)
                 if args.save_png:
-                    save_png_sequence(frames, out_name, scale=args.scale, verbose=args.verbose, is_hex_display=(args.hex_layout != 'none'), layout=args.hex_layout, mapping=args.mapping)
+                    save_png_sequence(frames, out_name, scale=args.scale, verbose=args.verbose, is_hex_display=effective_is_hex, layout=effective_layout, mapping=args.mapping)
                 if args.save_contact_sheet:
-                    create_contact_sheet(frames, out_name, scale=args.scale, verbose=args.verbose, is_hex_display=(args.hex_layout != 'none'), layout=args.hex_layout, mapping=args.mapping)
+                    create_contact_sheet(frames, out_name, scale=args.scale, verbose=args.verbose, is_hex_display=effective_is_hex, layout=effective_layout, mapping=args.mapping)
                 captured_files.append(out_name)
 
     elif args.capture_all:
@@ -1231,22 +1260,20 @@ def main():
                 print(f"Outputs: {', '.join(outputs)}")
                 client.set_current_effect(i, width=16, height=16)
 
-                with ColorClient(args.host, verbose=args.verbose, is_hex_display=(args.hex_layout != "none"), gain=args.preview_gain) as color_client:
+                initial_is_hex = None if args.hex_layout == "auto" else (args.hex_layout != "none")
+                with ColorClient(args.host, verbose=args.verbose, is_hex_display=initial_is_hex, gain=args.preview_gain) as color_client:
                     frames = color_client.capture_frames(args.duration)
 
                 if frames:
-                    # Auto-detect hex layout based on pixel count
-                    if len(frames[0]['pixels']) == 271 and args.hex_layout == 'none':
-                        if args.verbose: print("Auto-detecting hex layout (flat) based on 271 pixels.")
-                        args.hex_layout = 'flat'
+                    effective_is_hex, effective_layout = _resolve_layout(args.hex_layout, bool(color_client.is_hex_display))
 
-                    create_animated_gif(frames, output_filename, scale=args.scale, verbose=args.verbose, is_hex_display=(args.hex_layout != 'none'), layout=args.hex_layout, mapping=args.mapping)
+                    create_animated_gif(frames, output_filename, scale=args.scale, verbose=args.verbose, is_hex_display=effective_is_hex, layout=effective_layout, mapping=args.mapping)
                     raw_filename = output_filename.replace('.gif', '.raw')
                     save_raw_frames(frames, raw_filename, verbose=args.verbose)
                     if args.save_png:
-                        save_png_sequence(frames, output_filename, scale=args.scale, verbose=args.verbose, is_hex_display=(args.hex_layout != 'none'), layout=args.hex_layout, mapping=args.mapping)
+                        save_png_sequence(frames, output_filename, scale=args.scale, verbose=args.verbose, is_hex_display=effective_is_hex, layout=effective_layout, mapping=args.mapping)
                     if args.save_contact_sheet:
-                        create_contact_sheet(frames, output_filename, scale=args.scale, verbose=args.verbose, is_hex_display=(args.hex_layout != 'none'), layout=args.hex_layout, mapping=args.mapping)
+                        create_contact_sheet(frames, output_filename, scale=args.scale, verbose=args.verbose, is_hex_display=effective_is_hex, layout=effective_layout, mapping=args.mapping)
                     captured_files.append(output_filename)
 
     if args.live_view:

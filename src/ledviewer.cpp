@@ -141,9 +141,20 @@ bool LEDViewer::SendPacket(int socket, void * pData, size_t cbSize)
     debugV("Sending Packet:  %02X, %02X, %02X, %02X, %02X, %02X, %02X, %02X, %02X, %02X, %02X, %02X,...",
                             pb[0], pb[1], pb[2], pb[3], pb[4], pb[5], pb[6], pb[7], pb[8], pb[9], pb[10], pb[11]);
 
-    if (cbSize != write(socket, pData, cbSize))
+    size_t totalSent = 0;
+    while (totalSent < cbSize)
     {
-        debugD("Client disconnected from color data socket (write failed)\n");
+        const ssize_t sent = write(socket, pb + totalSent, cbSize - totalSent);
+        if (sent > 0)
+        {
+            totalSent += static_cast<size_t>(sent);
+            continue;
+        }
+        if (sent < 0 && errno == EINTR)
+            continue;
+
+        debugD("Client disconnected from color data socket (write failed after %zu/%zu bytes: %s)\n",
+               totalSent, cbSize, strerror(errno));
         return false;
     }
     return true;

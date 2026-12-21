@@ -1,111 +1,224 @@
-import { useState, useMemo } from "react";
-import { AreaChart, Area, CartesianGrid, XAxis, YAxis, Tooltip } from 'recharts'
-import {useTheme, Box, Typography, List, ListItem } from "@mui/material";
+import { useState, useEffect, useRef } from "react";
+import { AreaChart, Area, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
+import { useTheme, Box, Typography, List, ListItem } from "@mui/material";
+import PropTypes from 'prop-types';
 import areaChartStyle from "./style";
 
-const AreaStat = props => {
-    const {name, rawvalue, ignored, statsAnimateChange, maxSamples, headerFields , idleField, category, detail } = props;
-    const getChartValues = (value) => Object.entries(value)
-        .filter(entry=>!ignored.includes(entry[0]))
-        .reduce((ret,entry)=>{ret[entry[0]] = entry[1]; return ret},{});
-    const [lastStates, setLastStates] = useState([Object.entries(getChartValues(rawvalue))
-        .filter(entry=>!ignored.includes(entry[0]))
-        .reduce((ret,stat)=>{ret[stat[0]]=stat[1]; return ret},{ts: new Date().getTime()})] );
-    const getValue = (value) => value !== undefined && !Number.isInteger(value) ? (isNaN(value) ? value : value.toFixed(2)) : value;
-    const theme = useTheme();
+const SERIES_COLORS = ['#4caf50', '#2196f3', '#ff9800', '#e91e63'];
 
-    useMemo(()=>{
-        setLastStates(lastStates === undefined ? [Object.entries(getChartValues(rawvalue))] : [...lastStates,Object.entries(getChartValues(rawvalue))
-            .filter(entry=>!ignored.includes(entry[0]))
-            .reduce((ret,stat)=>{ret[stat[0]]=stat[1]; return ret},{ts: new Date().getTime()})]
-            .filter((_val,idx,arr) => arr.length >= maxSamples ? idx > arr.length - maxSamples : true));
-    },[rawvalue]);
-    
-    const getFillColor = ({step, isIdle}) => {
-        if (isIdle) {
-            return theme.palette.taskManager.idleColor;
+const AreaStat = props => {
+    const {
+        name,
+        rawvalue,
+        ignored = [],
+        statsAnimateChange,
+        maxSamples,
+        headerFields = [],
+        idleField,
+        category,
+        detail,
+        chartMode = "lines",
+        yDomain,
+        formatValue
+    } = props;
+
+    const theme = useTheme();
+    const isStacked = chartMode === "stackedPercent";
+    const chartIdPrefix = name.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+    const getChartValues = (value) => Object.entries(value)
+        .filter(([key, val]) => !ignored.includes(key) && val !== undefined)
+        .reduce((ret, [key, val]) => {
+            ret[key] = val;
+            return ret;
+        }, {});
+
+    const [lastStates, setLastStates] = useState(() => [{
+        ...getChartValues(rawvalue),
+        ts: Date.now()
+    }]);
+
+    const maxSamplesRef = useRef(maxSamples);
+    maxSamplesRef.current = maxSamples;
+
+    useEffect(() => {
+        const sample = { ...getChartValues(rawvalue), ts: Date.now() };
+        setLastStates(prev => {
+            const limit = maxSamplesRef.current;
+            const next = [...prev, sample];
+            return next.length > limit ? next.slice(next.length - limit) : next;
+        });
+    }, [rawvalue]);
+
+    useEffect(() => {
+        setLastStates(prev => (prev.length > maxSamples ? prev.slice(prev.length - maxSamples) : prev));
+    }, [maxSamples]);
+
+    const formatDisplay = (val) => {
+        if (val === undefined || val === null) {
+            return '';
         }
-        return (theme.palette.taskManager[`${category === "Memory" ? "b" : ""}color${step+1}`]);
+        if (formatValue) {
+            return formatValue(val);
+        }
+        return !Number.isInteger(val) && !Number.isNaN(val) ? val.toFixed(1) : String(val);
     };
 
+    const getSeriesColor = (key, idx) => {
+        if (isStacked && key === idleField) {
+            return theme.palette.taskManager.idleColor;
+        }
+        if (category === "Memory") {
+            return theme.palette.taskManager[`bcolor${idx + 1}`] || SERIES_COLORS[idx % SERIES_COLORS.length];
+        }
+        return SERIES_COLORS[idx % SERIES_COLORS.length];
+    };
+
+    const sortStats = (a, b) => {
+        if (isStacked) {
+            return a.name === idleField && b.name !== idleField ? 1 : (a.name !== idleField && b.name === idleField ? -1 : a.name.localeCompare(b.name));
+        }
+        return a.name.localeCompare(b.name);
+    };
+
+    const activeEntries = Object.entries(getChartValues(rawvalue))
+        .sort((a, b) => sortStats({ name: a[0] }, { name: b[0] }));
+
     const getStatTooltip = (data, classes) => {
+        if (!data || !data.payload || data.payload.length === 0) {
+            return null;
+        }
+        const total = isStacked
+            ? data.payload.reduce((sum, item) => sum + (Number(item.value) || 0), 0)
+            : 0;
+
         return (
             <Box sx={classes.tooltipContent}>
                 <Box sx={classes.tooltipHeader}>{data.labelFormatter(data.label)}</Box>
                 <List sx={classes.threads}>
-                    {data.payload
-                        .sort((a,b) => sortStats(b,a))
-                        .map(stat => 
+                    {[...data.payload]
+                        .sort((a, b) => sortStats(a, b))
+                        .map(stat => (
                             <ListItem key={stat.name} sx={classes.thread}>
-                                <Box sx={classes.threadName} style={{color:stat.color}}>{stat.name}</Box>
-                                <Box sx={classes.threadValue}>{getValue(stat.value)}
-                                    <Box sx={classes.threadSummary}>
-                                ({(stat.value/data.payload.reduce((ret,stat) => ret + stat.value,0)*100).toFixed(2)}%)
-                                    </Box>
+                                <Box sx={classes.threadName} style={{ color: stat.stroke || stat.color }}>
+                                    {stat.name}
                                 </Box>
-                            </ListItem>)
-                    }
+                                <Box sx={classes.threadValue}>
+                                    {formatDisplay(stat.value)}
+                                    {isStacked && total > 0 && (
+                                        <Box sx={classes.threadSummary}>
+                                            ({((stat.value / total) * 100).toFixed(1)}%)
+                                        </Box>
+                                    )}
+                                </Box>
+                            </ListItem>
+                        ))}
                 </List>
-            </Box>)
+            </Box>
+        );
     };
 
-    const sortStats = (a, b) => {
-        return a.name === idleField && b.name !== idleField ? 1 : (a.name !== idleField && b.name === idleField ? -1 : a.value-b.value);
-    };
+    const chartHeight = detail ? 240 : 90;
 
-    return <Box sx={areaChartStyle.root}>
-        {detail && <Box sx={areaChartStyle.header}>
-            <Typography sx={areaChartStyle.headerLine} color="textPrimary" variant="subtitle1">{name} {headerFields && Object.values(headerFields).map(headerField=>
-                <Typography key={headerField} sx={areaChartStyle.headerField} color="textPrimary" variant="subtitle2">{headerField}: 
-                    <Typography color="textSecondary" variant="subtitle2">{rawvalue[headerField]}</Typography>
-                </Typography>)}
-            </Typography>
-            <List sx={areaChartStyle.stats}>
-                {Object.entries(rawvalue)
-                    .filter(entry=>!ignored.includes(entry[0]))
-                    .map(entry=>
-                        <ListItem sx={areaChartStyle.stats} key={entry[0]}>
-                            <Typography color="textPrimary" variant="little">{entry[0]}</Typography>:
-                            <Typography color="textSecondary" variant="little" >{getValue(entry[1])}</Typography>
-                        </ListItem>)}
-            </List>
-        </Box>}
-        <AreaChart 
-            data={lastStates}
-            height={detail ? 300 : 80}
-            width={detail ? 500 : 200}
-            stackOffset="expand">
-            <defs>
-                {Object.entries(getChartValues(rawvalue))
-                    .filter(entry => entry[1] !== undefined)
-                    .map((entry,idx,arr) => <linearGradient key={`color${entry[0]}`} id={`color${entry[0]}`} x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor={getFillColor({numOfSteps: arr.length, step: idx, isIdle: entry[0] === idleField})} stopOpacity={0.8}/>
-                        <stop offset="95%" stopColor={getFillColor({numOfSteps: arr.length, step: idx, isIdle: entry[0] === idleField})} stopOpacity={0}/>
-                    </linearGradient>)}
-            </defs>
-            <XAxis dataKey="ts"
-                name='Time'
-                hide={!detail}
-                tickFormatter={unixTime => new Date(unixTime).toLocaleTimeString()}></XAxis>
-            <YAxis hide={true}></YAxis>
-            <CartesianGrid strokeDasharray="3 3"/>
-            {<Tooltip content={data => getStatTooltip(data, areaChartStyle)}
-                labelFormatter={t => new Date(t).toLocaleString()}></Tooltip>}
-            {Object.entries(getChartValues(rawvalue))
-                .filter(entry => entry[1] !== undefined)
-                .sort((a,b) => sortStats({name:a[0],chartValue:a[1]},{name:b[0],chartValue:b[1]}))
-                .map((entry) => 
-                    <Area
-                        key={entry[0]}
-                        isAnimationActive={statsAnimateChange}
-                        type="monotone"
-                        fillOpacity={1} 
-                        fill={`url(#color${entry[0]})`}
-                        stroke={category === "Memory" ? theme.palette.taskManager.memoryColor : theme.palette.taskManager.strokeColor}
-                        dataKey={entry[0]}
-                        stackId="1"/>)}
-        </AreaChart>
-    </Box>
+    return (
+        <Box sx={{ ...areaChartStyle.root, flex: 1, minWidth: 0 }}>
+            <Box sx={areaChartStyle.header}>
+                <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: "6px" }}>
+                    <Typography color="textPrimary" variant={detail ? "subtitle1" : "subtitle2"}>
+                        {name}
+                    </Typography>
+                    <Box sx={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                        {activeEntries
+                            .filter(([key]) => !isStacked || key !== idleField)
+                            .map(([key, val], idx) => (
+                                <Typography key={key} variant="caption" color="textSecondary">
+                                    <Box component="span" sx={{ color: getSeriesColor(key, idx), fontWeight: 600 }}>
+                                        {key}
+                                    </Box>
+                                    {": "}
+                                    {formatDisplay(val)}
+                                </Typography>
+                            ))}
+                    </Box>
+                </Box>
+                {detail && headerFields.length > 0 && (
+                    <Box sx={{ display: "flex", flexWrap: "wrap", gap: "10px", marginBottom: "4px" }}>
+                        {headerFields.map(headerField => (
+                            <Typography key={headerField} color="textSecondary" variant="caption">
+                                {headerField}: {formatDisplay(rawvalue[headerField])}
+                            </Typography>
+                        ))}
+                    </Box>
+                )}
+            </Box>
+            <Box sx={{ width: "100%", height: chartHeight }}>
+                <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart
+                        data={lastStates}
+                        margin={{ top: 4, right: 6, left: 0, bottom: 0 }}
+                        stackOffset={isStacked ? "expand" : undefined}>
+                        <defs>
+                            {activeEntries.map(([key], idx) => {
+                                const color = getSeriesColor(key, idx);
+                                const gradId = `color-${chartIdPrefix}-${key.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+                                return (
+                                    <linearGradient key={gradId} id={gradId} x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="5%" stopColor={color} stopOpacity={isStacked ? 0.8 : 0.25} />
+                                        <stop offset="95%" stopColor={color} stopOpacity={0.02} />
+                                    </linearGradient>
+                                );
+                            })}
+                        </defs>
+                        <XAxis
+                            dataKey="ts"
+                            hide={!detail}
+                            tickFormatter={unixTime => new Date(unixTime).toLocaleTimeString()} />
+                        <YAxis
+                            hide={!detail && isStacked}
+                            domain={isStacked ? [0, 1] : (yDomain || ['auto', 'auto'])}
+                            tick={{ fontSize: 10 }}
+                            width={detail ? 44 : 36}
+                            tickFormatter={val => isStacked ? `${Math.round(val * 100)}%` : String(Math.round(val))} />
+                        <CartesianGrid strokeDasharray="3 3" opacity={0.4} />
+                        <Tooltip
+                            content={data => getStatTooltip(data, areaChartStyle)}
+                            labelFormatter={t => new Date(t).toLocaleString()} />
+                        {activeEntries.map(([key], idx) => {
+                            const color = getSeriesColor(key, idx);
+                            const gradId = `color-${chartIdPrefix}-${key.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+                            return (
+                                <Area
+                                    key={key}
+                                    isAnimationActive={statsAnimateChange}
+                                    type="monotone"
+                                    strokeWidth={isStacked ? 1 : 2}
+                                    fillOpacity={1}
+                                    fill={`url(#${gradId})`}
+                                    stroke={color}
+                                    dataKey={key}
+                                    stackId={isStacked ? "1" : undefined} />
+                            );
+                        })}
+                    </AreaChart>
+                </ResponsiveContainer>
+            </Box>
+        </Box>
+    );
 };
-    
+
+AreaStat.propTypes = {
+    name: PropTypes.string.isRequired,
+    rawvalue: PropTypes.object.isRequired,
+    ignored: PropTypes.arrayOf(PropTypes.string),
+    statsAnimateChange: PropTypes.bool,
+    maxSamples: PropTypes.number.isRequired,
+    headerFields: PropTypes.arrayOf(PropTypes.string),
+    idleField: PropTypes.string,
+    category: PropTypes.string.isRequired,
+    detail: PropTypes.bool,
+    chartMode: PropTypes.oneOf(["stackedPercent", "lines"]),
+    yDomain: PropTypes.array,
+    formatValue: PropTypes.func
+};
+
 export default AreaStat;
