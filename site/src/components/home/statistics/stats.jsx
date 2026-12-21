@@ -9,68 +9,89 @@ import BarStat from './barchart/barchart';
 import PropTypes from 'prop-types';
 import { StatsContext } from '../../../context/statsContext';
 
-/**
- * 
- * @param {Props} props React Properties.
- * @param {Integer} props.statsRefreshRate The refresh rate to update the chart.
- * @param {Function} props.setStatsRefreshRate Callback to update Stats refresh rate. 
- * @param {Integer} props.maxSamples The max samples to show on a chart.
- * @param {Function} props.setMaxSamples Callback to update max samples. 
- * @param {Boolean} props.animateChart animate the chart if true.
- * @param {Function} props.setStatsRefreshRate Callback to toggle animating the chart. 
- * @param {Boolean} props.open True if the dialog should be open.
- * @param {Function} props.setStatsRefreshRate Callback to close the dialog by setting to false.. 
- * @returns 
- */
+const formatBytes = (bytes) => {
+    if (bytes === undefined || bytes === null || Number.isNaN(bytes)) {
+        return '—';
+    }
+    if (bytes >= 1024 * 1024) {
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+    if (bytes >= 1024) {
+        return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+    return `${bytes} B`;
+};
+
+const formatPercent = (value) => {
+    if (value === undefined || value === null || Number.isNaN(value)) {
+        return '—';
+    }
+    return `${Number(value).toFixed(1)}%`;
+};
+
+const formatFps = (value) => {
+    if (value === undefined || value === null || Number.isNaN(value)) {
+        return '—';
+    }
+    return `${Number(value).toFixed(1)} fps`;
+};
+
 const StatsSettingsDialog = ({ statsRefreshRate, setStatsRefreshRate, maxSamples, setMaxSamples, animateChart, setAnimateChart, open, setOpen }) => {
-    return <Dialog open={open} onClose={() => setOpen(false)}>
-        <DialogTitle>Statistics Configuration</DialogTitle>
-        <DialogContent>
-            <TextField
-                value={statsRefreshRate}
-                label="Refresh Rate"
-                InputProps={{
-                    endAdornment: <InputAdornment>Sec</InputAdornment>,
-                    inputProps: { min: 1, max: 60 }
-                }}
-                type="number"
-                id='refresh-rate'
-                onChange={e => {
-                    const v = e.target.value < 1 ? 1 : e.target.value > 60 ? 60 : e.target.value;
-                    setStatsRefreshRate(v);
-                }}
-                margin="dense"
-                fullWidth={true}
-                variant="standard"
-            />
-            <TextField
-                value={maxSamples}
-                type="number"
-                label="Max Samples"
-                id='max-samples'
-                InputProps={{
-                    endAdornment: <InputAdornment>Samples</InputAdornment>,
-                    inputProps: { min: 3, max: 250 }
-                }}
-                onChange={e => {
-                    const v = e.target.value < 3 ? 3 : e.target.value > 250 ? 250 : e.target.value;
-                    setMaxSamples(v);
-                }}
-                margin="dense"
-                fullWidth={true}
-                variant="standard"
-            />
-            <FormControlLabel label="Animate Chart" control={
-                <Checkbox
-                    defaultChecked={animateChart}
-                    onChange={(e) => setAnimateChart(e.target.checked)}
+    return (
+        <Dialog open={open} onClose={() => setOpen(false)}>
+            <DialogTitle>Statistics Configuration</DialogTitle>
+            <DialogContent>
+                <TextField
+                    value={statsRefreshRate}
+                    label="Refresh Rate"
+                    InputProps={{
+                        endAdornment: <InputAdornment position="end">Sec</InputAdornment>,
+                        inputProps: { min: 1, max: 60 }
+                    }}
+                    type="number"
+                    id='refresh-rate'
+                    onChange={e => {
+                        const raw = Number(e.target.value);
+                        const v = raw < 1 ? 1 : raw > 60 ? 60 : raw;
+                        setStatsRefreshRate(v);
+                    }}
+                    margin="dense"
+                    fullWidth={true}
+                    variant="standard"
                 />
-            } />
-        </DialogContent>
-        <DialogActions>
-            <Button onClick={() => setOpen(false)}>Done</Button>
-        </DialogActions>
-    </Dialog>;
+                <TextField
+                    value={maxSamples}
+                    type="number"
+                    label="Max Samples"
+                    id='max-samples'
+                    InputProps={{
+                        endAdornment: <InputAdornment position="end">Samples</InputAdornment>,
+                        inputProps: { min: 3, max: 250 }
+                    }}
+                    onChange={e => {
+                        const raw = Number(e.target.value);
+                        const v = raw < 3 ? 3 : raw > 250 ? 250 : raw;
+                        setMaxSamples(v);
+                    }}
+                    margin="dense"
+                    fullWidth={true}
+                    variant="standard"
+                />
+                <FormControlLabel
+                    label="Animate Chart"
+                    control={
+                        <Checkbox
+                            checked={animateChart}
+                            onChange={(e) => setAnimateChart(e.target.checked)}
+                        />
+                    }
+                />
+            </DialogContent>
+            <DialogActions>
+                <Button onClick={() => setOpen(false)}>Done</Button>
+            </DialogActions>
+        </Dialog>
+    );
 };
 
 const StatsPanel = ({ open, addNotification }) => {
@@ -83,18 +104,27 @@ const StatsPanel = ({ open, addNotification }) => {
     const [maxSamples, setMaxSamples] = useState(config && config.maxSamples !== undefined ? config.maxSamples : 50);
     const [animateChart, setAnimateChart] = useState(config && config.animateChart !== undefined ? config.animateChart : false);
     const [openedCategories, setOpenedCategories] = useState({
-        Package: false,
         CPU: false,
+        FPS: false,
         Memory: false,
-        NightDriver: false
+        Device: false
     });
     const [settingsOpen, setSettingsOpen] = useState(false);
 
-    const { heapSize, dmaSize, psRamSize,
-        chipCores, chipModel, chipSpeed, codeSize, codeFree,
-        progSize, flashSize } = useContext(StatsContext);
+    const {
+        appPartition,
+        appSha256,
+        heapSize,
+        dmaSize,
+        psRamSize,
+        chipCores,
+        chipModel,
+        chipSpeed,
+        codeSize,
+        codeFree,
+        flashSize
+    } = useContext(StatsContext);
 
-    // save users state to storage so the page reloads where they left off. 
     useEffect(() => {
         localStorage.setItem('statsConfig', JSON.stringify({
             statsRefreshRate,
@@ -107,85 +137,103 @@ const StatsPanel = ({ open, addNotification }) => {
         .then(resp => resp.json())
         .then(stats => {
             setAbortControler(undefined);
+
+            const cpuStat = { "Core 0": stats.CPU_USED_CORE0 };
+            if (chipCores > 1) {
+                cpuStat["Core 1"] = stats.CPU_USED_CORE1;
+            }
+
+            const memory = {
+                "Heap (DRAM)": {
+                    stat: {
+                        Used: Math.max(0, heapSize - stats.HEAP_FREE),
+                        Free: stats.HEAP_FREE,
+                        "Min Free": stats.HEAP_MIN,
+                        Total: heapSize
+                    },
+                    idleField: "Free",
+                    headerFields: ["Total", "Min Free"],
+                    ignored: ["Total", "Min Free"]
+                },
+                "DMA Heap": {
+                    stat: {
+                        Used: Math.max(0, dmaSize - stats.DMA_FREE),
+                        Free: stats.DMA_FREE,
+                        "Largest Block": stats.DMA_MIN,
+                        Total: dmaSize
+                    },
+                    idleField: "Free",
+                    headerFields: ["Total", "Largest Block"],
+                    ignored: ["Total", "Largest Block"]
+                }
+            };
+
+            if (psRamSize > 0) {
+                memory["PSRAM"] = {
+                    stat: {
+                        Used: Math.max(0, psRamSize - stats.PSRAM_FREE),
+                        Free: stats.PSRAM_FREE,
+                        "Min Free": stats.PSRAM_MIN,
+                        Total: psRamSize
+                    },
+                    idleField: "Free",
+                    headerFields: ["Total", "Min Free"],
+                    ignored: ["Total", "Min Free"]
+                };
+            }
+
+            const shortSha = appSha256 ? appSha256.slice(0, 12) : '';
+
             return {
                 CPU: {
-                    CPU: {
-                        stat: {
-                            CORE0: stats.CPU_USED_CORE0,
-                            CORE1: stats.CPU_USED_CORE1,
-                            IDLE: ((200.0 - stats.CPU_USED_CORE0 - stats.CPU_USED_CORE1) / 200) * 100.0,
-                            USED: stats.CPU_USED
-                        },
-                        idleField: "IDLE",
-                        ignored: ["USED"],
-                        headerFields: ["USED"]
+                    "CPU Usage": {
+                        stat: cpuStat,
+                        chartMode: "lines",
+                        yDomain: [0, 100],
+                        formatValue: formatPercent
                     }
                 },
-                Memory: {
-                    HEAP: {
-                        stat: {
-                            USED: heapSize - stats.HEAP_FREE,
-                            FREE: stats.HEAP_FREE,
-                            MIN: stats.HEAP_MIN,
-                            SIZE: heapSize
-                        },
-                        idleField: "FREE",
-                        headerFields: ["SIZE", "MIN"],
-                        ignored: ["SIZE", "MIN"]
-                    },
-                    DMA: {
-                        stat: {
-                            USED: dmaSize - stats.DMA_FREE,
-                            FREE: stats.DMA_FREE,
-                            MIN: stats.DMA_MIN,
-                            SIZE: dmaSize
-                        },
-                        idleField: "FREE",
-                        headerFields: ["SIZE", "MIN"],
-                        ignored: ["SIZE", "MIN"]
-                    },
-                    PSRAM: {
-                        stat: {
-                            USED: psRamSize - stats.PSRAM_FREE,
-                            FREE: stats.PSRAM_FREE,
-                            MIN: stats.PSRAM_MIN,
-                            SIZE: psRamSize
-                        },
-                        idleField: "FREE",
-                        headerFields: ["SIZE", "MIN"],
-                        ignored: ["SIZE", "MIN"]
-                    },
-                },
-                NightDriver: {
-                    FPS: {
+                FPS: {
+                    "Frame Rates": {
                         stat: {
                             LED: stats.LED_FPS,
-                            SERIAL: stats.SERIAL_FPS,
-                            AUDIO: stats.AUDIO_FPS
-                        }
-                    },
+                            Serial: stats.SERIAL_FPS,
+                            Audio: stats.AUDIO_FPS
+                        },
+                        chartMode: "lines",
+                        formatValue: formatFps
+                    }
                 },
-                Package: {
-                    CHIP: {
+                Memory: memory,
+                Device: {
+                    Chip: {
                         stat: {
-                            MODEL: chipModel,
-                            CORES: chipCores,
-                            SPEED: chipSpeed,
-                            PROG_SIZE: progSize
+                            Model: chipModel,
+                            Cores: chipCores,
+                            Clock: `${chipSpeed} MHz`
                         },
                         static: true,
-                        headerFields: ["MODEL"]
+                        headerFields: ["Model", "Clock"]
                     },
-                    CODE: {
+                    Firmware: {
                         stat: {
-                            SIZE: codeSize,
-                            FREE: codeFree,
-                            FLASH_SIZE: flashSize
+                            Partition: appPartition,
+                            "ELF SHA-256": shortSha && appSha256 !== shortSha ? `${shortSha}...` : appSha256,
+                            "Sketch Size": formatBytes(codeSize)
                         },
                         static: true,
-                        headerFields: ["SIZE"]
+                        headerFields: ["Partition", "ELF SHA-256"]
                     },
-                },
+                    Flash: {
+                        stat: {
+                            Used: formatBytes(codeSize),
+                            Free: formatBytes(codeFree),
+                            "Total Flash": formatBytes(flashSize)
+                        },
+                        static: true,
+                        headerFields: ["Used", "Total Flash"]
+                    }
+                }
             };
         });
 
@@ -216,96 +264,143 @@ const StatsPanel = ({ open, addNotification }) => {
                 abortControler && abortControler.abort();
             };
         }
-    }, [statsRefreshRate, lastRefreshDate, open]);
+    }, [statsRefreshRate, lastRefreshDate, open, chipCores, appPartition, appSha256]);
 
     if (!statistics && open) {
         return <Box>Loading...</Box>;
     }
 
-    const hidden = open ? {} : statsStyle.hidden;
-    return statistics &&
-        <Box sx={{ ...statsStyle.root, ...hidden }}>
-            <IconButton sx={{ padding: "0px", height: "100%" }} onClick={() => setSettingsOpen(true)}>
-                <Icon> settings</Icon>
-            </IconButton>
-            {settingsOpen && <StatsSettingsDialog
-                statsRefreshRate={statsRefreshRate}
-                setStatsRefreshRate={setStatsRefreshRate}
-                maxSamples={maxSamples}
-                setMaxSamples={setMaxSamples}
-                animateChart={animateChart}
-                setAnimateChart={setAnimateChart}
-                open={settingsOpen}
-                setOpen={setSettingsOpen}
+    const toggleCategory = (catKey) => {
+        setOpenedCategories(prev => ({ ...prev, [catKey]: !prev[catKey] }));
+    };
 
-            />}
-            {Object.entries(statistics).map(category => {
-                const cat0 = category[0];
-                const isOpen = openedCategories[cat0];
-                const summarySx = isOpen ? {} : statsStyle.summaryStats;
-                return <Box key={cat0}>
-                    {isOpen ?
-                        <Box sx={statsStyle.statCatergoryHeader} key="header">
-                            <Typography variant="h5">{cat0}</Typography>
-                            <IconButton onClick={() => setOpenedCategories(prev => { return { ...prev, [cat0]: !isOpen }; })}><Icon>minimize</Icon></IconButton>
-                        </Box> :
-                        <Box>
-                            <Typography color="textPrimary">{cat0}</Typography>
-                        </Box>}
-                    <Box sx={statsStyle.categoryStats}>
-                        {Object.entries(category[1])
-                            .filter(entry => entry[1].static)
-                            .map(entry => {
-                                return <Box
-                                    key={`entry-${entry[0]}`}
-                                    sx={{ summarySx }}
-                                    onClick={() => !openedCategories[category[0]] && setOpenedCategories(prev => { return { ...prev, [category[0]]: !openedCategories[category[0]] }; })}>
-                                    <StaticStatsPanel
-                                        key={`static-${entry[0]}`}
-                                        detail={openedCategories[category[0]]}
-                                        name={entry[0]}
-                                        stat={entry[1]} />
-                                </Box>;
-                            }
-                            )}
-                        <Box sx={statsStyle.categoryStats} key="charts">
-                            {Object.entries(category[1])
-                                .filter(entry => !entry[1].static)
-                                .map((entry) => {
-                                    return <Box key={`chart-${entry[0]}`}
-                                        onClick={() => !openedCategories[category[0]] && setOpenedCategories(prev => { return { ...prev, [category[0]]: !openedCategories[category[0]] }; })}
-                                        sx={{ cursor: "pointer", ...statsStyle.chartArea, ...summarySx }}>
-                                        {category[1][entry[0]].idleField && <BarStat
-                                            key={`Bar-${entry[0]}`}
-                                            name={entry[0]}
-                                            className={entry[0]}
-                                            category={category[0]}
-                                            detail={openedCategories[category[0]]}
-                                            rawvalue={entry[1].stat}
-                                            idleField={category[1][entry[0]].idleField}
-                                            statsAnimateChange={animateChart}
-                                            headerFields={category[1][entry[0]].headerFields}
-                                            ignored={category[1][entry[0]].ignored || []} />}
-                                        <AreaStat
-                                            key={`Area-${entry[0]}`}
-                                            name={entry[0]}
-                                            category={category[0]}
-                                            detail={openedCategories[category[0]]}
-                                            statsAnimateChange={animateChart}
-                                            rawvalue={entry[1].stat}
-                                            maxSamples={maxSamples}
-                                            idleField={category[1][entry[0]].idleField}
-                                            headerFields={category[1][entry[0]].headerFields}
-                                            ignored={category[1][entry[0]].ignored || []} />
-                                    </Box>;
-                                }
-                                )}
-                        </Box>
-                    </Box>
-                </Box>;
-            }
+    const renderChartCard = (catKey, entryName, entry) => {
+        const isOpen = openedCategories[catKey];
+        return (
+            <Box
+                key={`${catKey}-${entryName}`}
+                onClick={() => toggleCategory(catKey)}
+                sx={statsStyle.card}>
+                {entry.idleField && (
+                    <BarStat
+                        key={`Bar-${entryName}`}
+                        name={entryName}
+                        category={catKey}
+                        detail={isOpen}
+                        rawvalue={entry.stat}
+                        idleField={entry.idleField}
+                        statsAnimateChange={animateChart}
+                        headerFields={entry.headerFields}
+                        ignored={entry.ignored || []} />
+                )}
+                <AreaStat
+                    key={`Area-${entryName}`}
+                    name={entryName}
+                    category={catKey}
+                    detail={isOpen}
+                    statsAnimateChange={animateChart}
+                    rawvalue={entry.stat}
+                    maxSamples={maxSamples}
+                    idleField={entry.idleField}
+                    headerFields={entry.headerFields}
+                    ignored={entry.ignored || []}
+                    chartMode={entry.chartMode || (entry.idleField ? "stackedPercent" : "lines")}
+                    yDomain={entry.yDomain}
+                    formatValue={entry.formatValue} />
+            </Box>
+        );
+    };
+
+    const hidden = open ? {} : statsStyle.hidden;
+    const memoryEntries = statistics ? Object.entries(statistics.Memory) : [];
+
+    return statistics && (
+        <Box sx={{ ...statsStyle.root, ...hidden }}>
+            <Box sx={statsStyle.toolbar}>
+                <Typography variant="subtitle1" color="textPrimary">System Statistics</Typography>
+                <IconButton size="small" onClick={() => setSettingsOpen(true)} title="Statistics settings">
+                    <Icon>settings</Icon>
+                </IconButton>
+            </Box>
+
+            {settingsOpen && (
+                <StatsSettingsDialog
+                    statsRefreshRate={statsRefreshRate}
+                    setStatsRefreshRate={setStatsRefreshRate}
+                    maxSamples={maxSamples}
+                    setMaxSamples={setMaxSamples}
+                    animateChart={animateChart}
+                    setAnimateChart={setAnimateChart}
+                    open={settingsOpen}
+                    setOpen={setSettingsOpen}
+                />
             )}
-        </Box>;
+
+            <Box sx={statsStyle.topGrid}>
+                <Box sx={statsStyle.section}>
+                    <Box sx={statsStyle.sectionHeader}>
+                        <Typography variant="subtitle2" color="textPrimary">CPU</Typography>
+                        {openedCategories.CPU && (
+                            <IconButton size="small" onClick={() => toggleCategory("CPU")}>
+                                <Icon fontSize="small">minimize</Icon>
+                            </IconButton>
+                        )}
+                    </Box>
+                    {Object.entries(statistics.CPU).map(([name, entry]) => renderChartCard("CPU", name, entry))}
+                </Box>
+
+                <Box sx={statsStyle.section}>
+                    <Box sx={statsStyle.sectionHeader}>
+                        <Typography variant="subtitle2" color="textPrimary">NightDriver</Typography>
+                        {openedCategories.FPS && (
+                            <IconButton size="small" onClick={() => toggleCategory("FPS")}>
+                                <Icon fontSize="small">minimize</Icon>
+                            </IconButton>
+                        )}
+                    </Box>
+                    {Object.entries(statistics.FPS).map(([name, entry]) => renderChartCard("FPS", name, entry))}
+                </Box>
+            </Box>
+
+            <Box sx={statsStyle.section}>
+                <Box sx={statsStyle.sectionHeader}>
+                    <Typography variant="subtitle2" color="textPrimary">Memory</Typography>
+                    {openedCategories.Memory && (
+                        <IconButton size="small" onClick={() => toggleCategory("Memory")}>
+                            <Icon fontSize="small">minimize</Icon>
+                        </IconButton>
+                    )}
+                </Box>
+                <Box sx={statsStyle.memoryGrid(memoryEntries.length)}>
+                    {memoryEntries.map(([name, entry]) => renderChartCard("Memory", name, entry))}
+                </Box>
+            </Box>
+
+            <Box sx={statsStyle.section}>
+                <Box sx={statsStyle.sectionHeader}>
+                    <Typography variant="subtitle2" color="textPrimary">Device Info</Typography>
+                    {openedCategories.Device && (
+                        <IconButton size="small" onClick={() => toggleCategory("Device")}>
+                            <Icon fontSize="small">minimize</Icon>
+                        </IconButton>
+                    )}
+                </Box>
+                <Box sx={statsStyle.staticGrid}>
+                    {Object.entries(statistics.Device).map(([name, entry]) => (
+                        <Box
+                            key={`entry-${name}`}
+                            sx={statsStyle.card}
+                            onClick={() => toggleCategory("Device")}>
+                            <StaticStatsPanel
+                                detail={openedCategories.Device}
+                                name={name}
+                                stat={entry} />
+                        </Box>
+                    ))}
+                </Box>
+            </Box>
+        </Box>
+    );
 };
 
 StatsPanel.propTypes = {
