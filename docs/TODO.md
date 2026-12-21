@@ -19,3 +19,10 @@
 * [ ] **Data Structures**: Migrate raw C arrays to `std::array` across effects and math classes for bounds safety and range support.
 * [ ] **Memory Operations**: Audit manual `memset`/`memcpy` in network/display buffers; migrate to `std::fill`, `std::copy`, or value initialization.
 * [ ] **Ownership / Allocations**: Review raw `new` and `auto p = ...` in network/socket code for migration to `std::make_unique`.
+
+## 5. Host-Native Testing & Effect Previewer
+* [ ] **Host-Native ASan/UBSan Effect Harness**: Build a lightweight host C++26 binary (no PlatformIO, no ESP-IDF/WiFi/DMA emulation) compiled with `clang++ -std=gnu++26 -fsanitize=address,undefined -fno-omit-frame-pointer`:
+  * Shim only the minimal FastLED surface (`CRGB`/`CHSV`, `lib8tion` math/noise, `ColorFromPalette`, `blur2d`), a `GFXBase` backed by `std::vector<CRGB>` (ASan red-zones catch `leds[-1]` / OOB writes automatically without `mmap` guard pages), and deterministic `millis()` + existing `simbeat`/fake audio stubs.
+  * Instantiate every matrix/hex effect at real geometries (`64x64`, `64x32`, `32x32`, `16x16`, `19x19` hex / 271 px) **plus** an obnoxious prime size (e.g. `37x23`) to expose hardcoded `64`/`32` assumptions, and step `Draw()` for ~60 frames to catch wraparounds, `uint8_t` underflows, div-by-zero, shift UB, and uninitialized ctor members.
+  * Optional follow-on: wire the same host framebuffer to a simple window (Qt/SDL/pygame or `nightdriver_client.py` `DRLC` stream) for fast desktop effect debugging without flashing hardware.
+* [ ] **Python Capture Protocol Regression Tests (`tools/test_nightdriver_client.py`)**: Formalize the inline `DRLC` framing test into stdlib `unittest` covering `19x19` hex (271 px) auto-detection, `19x19` rect (361 px), `271x1` strip with explicit `--hex-layout none`, and `64x64` matrix alignment across consecutive frames.
