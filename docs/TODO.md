@@ -15,7 +15,7 @@
 * [ ] **Audio/FFT Optimization**: Evaluate replacing `kosme/arduinoFFT` with Espressif’s `esp-dsp` (leveraging ESP32-S3 LX7 PIE vector instructions).
 
 ## 4. Core Firmware Modernization (C++26 Standards)
-* [ ] **Retire TaskManager VAXian Idle Spinners (`taskmgr.cpp`)**: Replace Dave's legacy VAX-era `IdleTask` busy-loop CPU-burn architecture (`Idle0` and `Idle1` spinning at `tskIDLE_PRIORITY + 1`) with native FreeRTOS idle hooks (`vApplicationIdleHook`) or tickless idle accounting. The current custom idle tasks consume massive CPU cycles simply measuring unspent time, starve priority 0 tasks like `prvIdleTask` (which reaps deleted task memory and stacks), and generate heat on battery/USB devices for zero architectural benefit.
+* [x] **Retire TaskManager VAXian Idle Spinners (`taskmgr.cpp`)**: Done — replaced Dave's legacy `Idle0`/`Idle1` busy-loop tasks with a 1 Hz `esp_timer` sampling FreeRTOS's `ulTaskGetIdleRunTimeCounterForCore()` against `portGET_RUN_TIME_COUNTER_VALUE()`, letting the real `IDLE0`/`IDLE1` tasks sleep in `WFI` and feed `task_wdt`.
 * [ ] **Data Structures**: Migrate raw C arrays to `std::array` across effects and math classes for bounds safety and range support.
 * [ ] **Memory Operations**: Audit manual `memset`/`memcpy` in network/display buffers; migrate to `std::fill`, `std::copy`, or value initialization.
 * [ ] **Ownership / Allocations**: Review raw `new` and `auto p = ...` in network/socket code for migration to `std::make_unique`.
