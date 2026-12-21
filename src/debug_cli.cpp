@@ -26,6 +26,7 @@
 //
 
 #include "globals.h"
+#include "build_info.h"
 
 #include <algorithm>
 #include <cctype>
@@ -593,8 +594,9 @@ void DoUptime(const cli_argv &)
 
     cli_printf("Uptime: %u days, %02u:%02u:%02u\n", (unsigned int)days, (unsigned int)hours, (unsigned int)minutes, (unsigned int)seconds);
     const esp_partition_t* running = esp_ota_get_running_partition();
-    cli_printf("Running: %s, ELF SHA256: %s\n",
+    cli_printf("Running: %s, Git: %s, ELF SHA256: %s\n",
                running ? running->label : "unknown",
+               kGitVersion,
                esp_app_get_elf_sha256_str());
 
     if (l_rtcPanicRecord.Magic == RTC_PANIC_MAGIC)

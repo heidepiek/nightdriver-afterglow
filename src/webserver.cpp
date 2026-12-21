@@ -45,6 +45,7 @@
 #include <memory>
 #include <utility>
 
+#include "build_info.h"
 #include "deviceconfig.h"
 #include "effectmanager.h"
 #include "improvserial.h"
@@ -827,6 +828,7 @@ void CWebServer::GetStatistics(AsyncWebServerRequest * pRequest, StatisticsType 
         const esp_partition_t* running = esp_ota_get_running_partition();
         j["APP_PARTITION"]         = running ? running->label : "unknown";
         j["APP_SHA256"]            = esp_app_get_elf_sha256_str();
+        j["GIT_VERSION"]           = kGitVersion;
     }
 
     if ((statsType & StatisticsType::Dynamic) != StatisticsType::None)

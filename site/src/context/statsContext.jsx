@@ -17,6 +17,7 @@ const StatsProvider = ({ children }) => {
     const [effectsSocket, setEffectsSocket] = useState(false);
     const [flashSize, setFlashSize] = useState(0);
     const [framesSocket, setFramesSocket] = useState(false);
+    const [gitVersion, setGitVersion] = useState('');
     const [heapSize, setHeapSize] = useState(0);
     const [matrixHeight, setMatrixHeight] = useState(32);
     const [matrixWidth, setMatrixWidth] = useState(64);
@@ -38,6 +39,7 @@ const StatsProvider = ({ children }) => {
                 setEffectsSocket(statistics.EFFECTS_SOCKET);
                 setFlashSize(statistics.FLASH_SIZE);
                 setFramesSocket(statistics.FRAMES_SOCKET);
+                setGitVersion(statistics.GIT_VERSION || '');
                 setHeapSize(statistics.HEAP_SIZE);
                 setMatrixHeight(statistics.MATRIX_HEIGHT);
                 setMatrixWidth(statistics.MATRIX_WIDTH);
@@ -64,6 +66,7 @@ const StatsProvider = ({ children }) => {
             effectsSocket,
             flashSize,
             framesSocket,
+            gitVersion,
             heapSize,
             matrixHeight,
             matrixWidth,

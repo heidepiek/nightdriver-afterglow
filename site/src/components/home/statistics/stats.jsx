@@ -114,6 +114,7 @@ const StatsPanel = ({ open, addNotification }) => {
     const {
         appPartition,
         appSha256,
+        gitVersion,
         heapSize,
         dmaSize,
         psRamSize,
@@ -220,12 +221,13 @@ const StatsPanel = ({ open, addNotification }) => {
                     },
                     Firmware: {
                         stat: {
+                            Version: gitVersion,
                             Partition: appPartition,
                             "ELF SHA-256": shortSha && appSha256 !== shortSha ? `${shortSha}...` : appSha256,
                             "Sketch Size": formatBytes(codeSize)
                         },
                         static: true,
-                        headerFields: ["Partition", "ELF SHA-256"]
+                        headerFields: ["Version", "Partition"]
                     },
                     Flash: {
                         stat: {
@@ -267,7 +269,7 @@ const StatsPanel = ({ open, addNotification }) => {
                 abortControler && abortControler.abort();
             };
         }
-    }, [statsRefreshRate, lastRefreshDate, open, chipCores, appPartition, appSha256]);
+    }, [statsRefreshRate, lastRefreshDate, open, chipCores, appPartition, appSha256, gitVersion]);
 
     if (!statistics && open) {
         return <Box>Loading...</Box>;
