@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { AreaChart, Area, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { useTheme, Box, Typography, List, ListItem } from "@mui/material";
 import PropTypes from 'prop-types';
@@ -38,13 +38,21 @@ const AreaStat = props => {
         ts: Date.now()
     }]);
 
+    const maxSamplesRef = useRef(maxSamples);
+    maxSamplesRef.current = maxSamples;
+
     useEffect(() => {
         const sample = { ...getChartValues(rawvalue), ts: Date.now() };
         setLastStates(prev => {
+            const limit = maxSamplesRef.current;
             const next = [...prev, sample];
-            return next.length > maxSamples ? next.slice(next.length - maxSamples) : next;
+            return next.length > limit ? next.slice(next.length - limit) : next;
         });
-    }, [rawvalue, maxSamples]);
+    }, [rawvalue]);
+
+    useEffect(() => {
+        setLastStates(prev => (prev.length > maxSamples ? prev.slice(prev.length - maxSamples) : prev));
+    }, [maxSamples]);
 
     const formatDisplay = (val) => {
         if (val === undefined || val === null) {

@@ -253,7 +253,11 @@ const StatsPanel = ({ open, addNotification }) => {
 
             getStats(aborter)
                 .then(setStatistics)
-                .catch(err => addNotification("Error", "Service", "Get Statistics", err));
+                .catch(err => {
+                    if (err?.name !== 'AbortError') {
+                        addNotification("Error", "Service", "Get Statistics", err);
+                    }
+                });
 
             if (timer) {
                 clearTimeout(timer);
