@@ -40,6 +40,7 @@ class PatternFlipClock : public EffectWithId<PatternFlipClock>
     static constexpr float CATCHUP_SPEED    = 0.15f;
     static constexpr int   SEG_THICKNESS    = 2;
     static constexpr int   HINGE_GAP        = 1;
+    static constexpr int   BLANK_DIGIT      = 10;   // Empty flap (no leading zero in 12h mode)
 
     struct DigitState
     {
@@ -67,6 +68,48 @@ class PatternFlipClock : public EffectWithId<PatternFlipClock>
             case 9: return SEG_A | SEG_B | SEG_C | SEG_D | SEG_F | SEG_G;
             default: return 0;
         }
+    }
+
+    static bool Is24Hour()
+    {
+        return g_ptrSystem->GetDeviceConfig().Use24HourClock();
+    }
+
+    static std::array<int, NUM_DIGITS> TimeDigits(const struct tm & t, bool use24h)
+    {
+        int hour = t.tm_hour;
+        if (!use24h)
+        {
+            hour %= 12;
+            if (hour == 0)
+                hour = 12;                  // 00:xx = 12 AM, 12:xx = 12 PM
+        }
+
+        const int tens = (!use24h && hour < 10) ? BLANK_DIGIT : hour / 10;
+        return { tens, hour % 10, t.tm_min / 10, t.tm_min % 10 };
+    }
+
+    // Next flap while catching up. The blank flap is not part of the 0-9 cycle,
+    // so go to it directly, otherwise the digit would keep flipping forever.
+    static int NextFlap(int cur, int target)
+    {
+        return (target == BLANK_DIGIT) ? BLANK_DIGIT : (cur + 1) % 10;
+    }
+
+    // "AM" or "PM" in a tiny 3x5 pixel font, each row is 3 bits
+    void DrawAmPm(int x, int y, bool pm)
+    {
+        static constexpr uint8_t A[5] = { 2, 5, 7, 5, 5 };
+        static constexpr uint8_t P[5] = { 7, 5, 7, 4, 4 };
+        static constexpr uint8_t M[5] = { 5, 7, 7, 5, 5 };
+        const uint8_t * letters[2] = { pm ? P : A, M };
+        const uint16_t color = Color(CRGB(255, 255, 255));
+
+        for (int i = 0; i < 2; i++)
+            for (int row = 0; row < 5; row++)
+                for (int col = 0; col < 3; col++)
+                    if (letters[i][row] & (4 >> col))
+                        g()->drawPixel(x + i * 4 + col, y + row, color);
     }
 
     uint16_t Color(const CRGB & c)
@@ -209,12 +252,7 @@ class PatternFlipClock : public EffectWithId<PatternFlipClock>
         struct tm localNow = {};
         localtime_r(&rawNow, &localNow);
 
-        const std::array<int, NUM_DIGITS> target = {
-            localNow.tm_hour / 10,
-            localNow.tm_hour % 10,
-            localNow.tm_min / 10,
-            localNow.tm_min % 10
-        };
+        const auto target = TimeDigits(localNow, Is24Hour());
 
         // Start each digit a staggered few flaps behind so they clatter into place
         for (size_t i = 0; i < _digits.size(); i++)
@@ -222,7 +260,7 @@ class PatternFlipClock : public EffectWithId<PatternFlipClock>
             const int backSteps = 4 + static_cast<int>(i);
             DigitState& d = _digits[i];
             d.cur = (target[i] - backSteps + 10) % 10;
-            d.next = (d.cur + 1) % 10;
+            d.next = NextFlap(d.cur, target[i]);
             d.flipping = true;
             d.progress = 0.0f;
         }
@@ -233,8 +271,11 @@ class PatternFlipClock : public EffectWithId<PatternFlipClock>
         g()->fillScreen(BLACK16);
 
         constexpr int digitW  = 13;
-        constexpr int digitH  = 26;
-        constexpr int y0      = (MATRIX_HEIGHT > digitH) ? (MATRIX_HEIGHT - digitH) / 2 : 0;
+        // In 12h mode the flaps are 2 pixels lower to make room for AM/PM
+        const bool use24h  = Is24Hour();
+        const int  digitH  = use24h ? 26 : 24;
+        const int  usedH   = use24h ? digitH : digitH + 6;   // flaps + gap + AM/PM
+        const int  y0      = (MATRIX_HEIGHT > usedH) ? (MATRIX_HEIGHT - usedH) / 2 : 0;
         constexpr int xOffset = (MATRIX_WIDTH > 64) ? (MATRIX_WIDTH - 64) / 2 : 0;
         constexpr std::array<int, NUM_DIGITS> xPos = { 1 + xOffset, 15 + xOffset, 36 + xOffset, 50 + xOffset };
         constexpr int xColon  = 31 + xOffset;
@@ -243,12 +284,7 @@ class PatternFlipClock : public EffectWithId<PatternFlipClock>
         struct tm localNow = {};
         localtime_r(&rawNow, &localNow);
 
-        const std::array<int, NUM_DIGITS> newDigits = {
-            localNow.tm_hour / 10,
-            localNow.tm_hour % 10,
-            localNow.tm_min / 10,
-            localNow.tm_min % 10
-        };
+        const auto newDigits = TimeDigits(localNow, use24h);
 
         for (size_t i = 0; i < _digits.size(); i++)
         {
@@ -262,7 +298,7 @@ class PatternFlipClock : public EffectWithId<PatternFlipClock>
                     d.cur = d.next;
                     if (d.cur != newDigits[i])
                     {
-                        d.next     = (d.cur + 1) % 10;
+                        d.next     = NextFlap(d.cur, newDigits[i]);
                         d.progress = 0.0f;
                     }
                     else
@@ -283,5 +319,8 @@ class PatternFlipClock : public EffectWithId<PatternFlipClock>
 
         const bool colonVisible = (millis() % 1000) < 500;
         DrawColon(xColon, y0, digitH, colonVisible);
+
+        if (!use24h)
+            DrawAmPm(xColon - 2, y0 + digitH + 1, localNow.tm_hour >= 12);
     }
 };
