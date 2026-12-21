@@ -224,19 +224,19 @@ const StatsPanel = ({ open, addNotification }) => {
                             Version: gitVersion,
                             Partition: appPartition,
                             "ELF SHA-256": shortSha && appSha256 !== shortSha ? `${shortSha}...` : appSha256,
-                            "Sketch Size": formatBytes(codeSize)
+                            ...(codeSize > 0 ? { "Sketch Size": formatBytes(codeSize) } : {})
                         },
                         static: true,
                         headerFields: ["Version", "Partition"]
                     },
                     Flash: {
                         stat: {
-                            Used: formatBytes(codeSize),
-                            Free: formatBytes(codeFree),
+                            ...(codeSize > 0 ? { Used: formatBytes(codeSize) } : {}),
+                            ...(codeFree > 0 ? { Free: formatBytes(codeFree) } : {}),
                             "Total Flash": formatBytes(flashSize)
                         },
                         static: true,
-                        headerFields: ["Used", "Total Flash"]
+                        headerFields: codeSize > 0 ? ["Used", "Total Flash"] : ["Total Flash"]
                     }
                 }
             };
