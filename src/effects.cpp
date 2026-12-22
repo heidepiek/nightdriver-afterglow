@@ -133,8 +133,10 @@
     #include "effects/matrix/PatternMaze.h"
     #include "effects/matrix/PatternMisc.h"
     #include "effects/matrix/PatternMouseClock.h"
+    #include "effects/matrix/PatternNeonTrailsClock.h"
     #include "effects/matrix/PatternPacmanClock.h"
     #include "effects/matrix/PatternPongClock.h"
+    #include "effects/matrix/PatternTetrisClock.h"
 #if ENABLE_AUDIO
     #include "effects/matrix/PatternPulse.h"
 #endif
@@ -424,7 +426,9 @@ void LoadEffectFactories()
             Effect<PatternAnimatedGIF>("Nyancat", GIFIdentifier::Nyancat),
             Effect<PatternLife>(),
             Effect<PatternMouseClock>(),
+            Effect<PatternNeonTrailsClock>(),
             Effect<PatternPacmanClock>(),
+            Effect<PatternTetrisClock>(),
             Effect<PatternCircuit>()
         );
 
