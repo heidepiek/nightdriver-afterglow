@@ -1064,23 +1064,22 @@ namespace nd_network
                 {
                     const unsigned long elapsed = now - entry.lastReadMs.load();
                     if (elapsed >= interval)
-                    {
                         entry.flag.store(true);
-                        nextEventMs = 0;
-                    }
                     else
-                    {
                         nextEventMs = std::min(nextEventMs, interval - elapsed);
-                    }
                 }
 
                 if (entry.flag.exchange(false))
                 {
                     entry.reader();
                     entry.lastReadMs.store(millis());
+                    if (interval)
+                        nextEventMs = std::min(nextEventMs, interval);
                 }
             }
-            notifyWait = pdMS_TO_TICKS(nextEventMs);
+            // Never pass 0 ticks: a zero wait turns this priority-5 task into a busy loop
+            // that starves lower-priority Core 1 tasks like Debug Loop.
+            notifyWait = pdMS_TO_TICKS(std::max<unsigned long>(1, nextEventMs));
         }
     }
 
