@@ -33,6 +33,7 @@
 #include "globals.h"
 
 #include <cstdint>
+#include <mutex>
 #include <optional>
 #include <string_view>
 #include <tuple>
@@ -176,7 +177,9 @@ class DeviceConfig : public IJSONSerializable
     bool    autoOrientation = true;
     uint8_t displayRotation = 0; // 0 = 0 deg, 1 = 90 deg, 2 = 180 deg, 3 = 270 deg
     bool    tapDetection = true;
+    mutable std::mutex _mutex;
     std::vector<StripConfig> strips;
+    std::vector<StripConfig> persistedStrips;
 
     #if ENABLE_WIFI
     uint32_t portalTimeoutSeconds = 0; // 0 for AUTO mode, otherwise fixed seconds

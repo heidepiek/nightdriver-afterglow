@@ -138,7 +138,7 @@ double LEDBufferManager::AgeOfOldestBuffer() const
 {
     auto pOldest = PeekOldestBuffer();
     if (pOldest) {
-        return (pOldest->Seconds() + pOldest->MicroSeconds() / (float)MICROS_PER_SECOND) - g_Values.AppTime.CurrentTime();
+        return (static_cast<double>(pOldest->Seconds()) + static_cast<double>(pOldest->MicroSeconds()) / static_cast<double>(MICROS_PER_SECOND)) - g_Values.AppTime.CurrentTime();
     }
     else
     {
@@ -150,7 +150,7 @@ double LEDBufferManager::AgeOfNewestBuffer() const
 {
     auto pNewest = PeekNewestBuffer();
     if (pNewest) {
-        return (pNewest->Seconds() + pNewest->MicroSeconds() / (float)MICROS_PER_SECOND) - g_Values.AppTime.CurrentTime();
+        return (static_cast<double>(pNewest->Seconds()) + static_cast<double>(pNewest->MicroSeconds()) / static_cast<double>(MICROS_PER_SECOND)) - g_Values.AppTime.CurrentTime();
     }
     else
     {
