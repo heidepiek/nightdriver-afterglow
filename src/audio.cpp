@@ -206,13 +206,13 @@ public:
         {
             debugW("Unable to set send timeout on socket!");
             close(new_socket);
-            return false;
+            return -1;
         }
         if (setsockopt(new_socket, SOL_SOCKET, SO_RCVTIMEO, &to, sizeof(to)) < 0)
         {
             debugW("Unable to set receive timeout on socket!");
             close(new_socket);
-            return false;
+            return -1;
         }
         Serial.println("Accepted new VICE Client!");
         return new_socket;
@@ -290,10 +290,10 @@ void IRAM_ATTR AudioSerialTaskEntry(void *)
 
         for (int i = 0; i < 8; i++)
         {
-            int iBand = map(i, 0, 7, 0, NUM_BANDS - 2);
-            uint8_t low = g_Analyzer.Peak2Decay(iBand) * MAXPET;
-            uint8_t high = g_Analyzer.Peak2Decay(iBand + 1) * MAXPET;
-            data.peaks[i] = (high << 4) + low;
+            const int iBand = map(i, 0, 7, 0, NUM_BANDS - 2);
+            const uint8_t low  = static_cast<uint8_t>(std::clamp<int>(static_cast<int>(g_Analyzer.Peak2Decay(iBand) * MAXPET), 0, MAXPET - 1));
+            const uint8_t high = static_cast<uint8_t>(std::clamp<int>(static_cast<int>(g_Analyzer.Peak2Decay(iBand + 1) * MAXPET), 0, MAXPET - 1));
+            data.peaks[i] = static_cast<uint8_t>((high << 4) | low);
         }
 
         data.tail = 00;

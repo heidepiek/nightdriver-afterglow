@@ -171,7 +171,7 @@ void SoundAnalyzerBase::ComputeBandLayout()
 {
     const float fMin = LOWEST_FREQ;
     const float fMax = std::min<float>(HIGHEST_FREQ, SAMPLING_FREQUENCY / 2.0f);
-    const float binWidth = (float)SAMPLING_FREQUENCY / (MAX_SAMPLES / 2.0f);
+    const float binWidth = static_cast<float>(SAMPLING_FREQUENCY) / static_cast<float>(MAX_SAMPLES);
     int prevBin = 4;  // Start at bin 4 to skip DC (bin 0), very low freq (bins 1-3)
 #if SPECTRUM_BAND_SCALE_MEL
     auto hzToMel = [](float f) { return 2595.0f * log10f(1.0f + f / 700.0f); };
@@ -863,6 +863,7 @@ const PeakData & SoundAnalyzer<Params>::ProcessPeaksEnergy()
     float snrRaw = frameSumRaw / (noiseMaxAll + 1e-9f);
     if (snrRaw < _params.frameSNRGate)
     {
+        _livePeaks.fill(0.0f);
         _vPeaks.fill(0.0f);
         _Peaks.fill(0.0f);
         UpdateVU(0.0f);

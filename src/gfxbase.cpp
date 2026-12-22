@@ -1126,7 +1126,7 @@ void GFXBase::DimAll(uint8_t value)
 
 CRGB GFXBase::ColorFromCurrentPalette(uint8_t index, uint8_t brightness, TBlendType blendType) const
 {
-    return ColorFromPalette(_currentPalette, index, brightness, _currentBlendType);
+    return ColorFromPalette(_currentPalette, index, brightness, blendType);
 }
 
 CRGB GFXBase::HsvToRgb(uint8_t h, uint8_t s, uint8_t v)
@@ -1156,7 +1156,7 @@ CRGB GFXBase::HsvToRgb(uint8_t h, uint8_t s, uint8_t v)
     {
         _ptrNoise->noise_x += nx;
         _ptrNoise->noise_y += ny;
-        _ptrNoise->noise_z += nx;
+        _ptrNoise->noise_z += nz;
         _ptrNoise->noise_scale_x = sx;
         _ptrNoise->noise_scale_y = sy;
     }
