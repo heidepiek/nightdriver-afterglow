@@ -195,14 +195,8 @@ void DebugLoopTaskEntry(void* pvParameters)
             }
         }
 
-        // Wait up to 20 ms so USB serial RX stays responsive even when loopTask (priority 1) is starved.
-        struct timeval tv = {0, 20000};
-        int activity = select(max_fd + 1, &read_fds, nullptr, nullptr, &tv);
-
-        while (Serial.available())
-        {
-            ConsoleManager::Instance().FeedSerialByte(static_cast<char>(Serial.read()));
-        }
+        // Wait indefinitely for activity on either listen_fd or client_fd
+        int activity = select(max_fd + 1, &read_fds, nullptr, nullptr, nullptr);
 
         if (activity < 0)
         {
