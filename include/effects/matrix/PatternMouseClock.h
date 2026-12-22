@@ -30,8 +30,10 @@ class PatternMouseClock : public EffectWithId<PatternMouseClock>
     // ---- Layout (64x32) ----
     static constexpr int BLANK_DIGIT = 10;      // Empty first hour digit in 12h mode
     static constexpr int SPACING     = 3;       // pixels between cheese wedges
-    static constexpr int DIGIT_Y     = 2;
-    static constexpr int FLOOR_Y     = 28;      // nose height of the mouse when walking
+    static constexpr int Y_OFFSET    = (MATRIX_HEIGHT > 32) ? (MATRIX_HEIGHT - 32) / 2 : 0;
+    static constexpr int DIGIT_Y     = 2 + Y_OFFSET;
+    static constexpr int FLOOR_Y     = 28 + Y_OFFSET;      // nose height of the mouse when walking
+    static constexpr int AMPM_Y      = (MATRIX_HEIGHT > 32) ? (FLOOR_Y - 2) : (MATRIX_HEIGHT - 6);
     static constexpr int DIGIT_X[4]  = { 1, 16, 34, 49 };
 
     // 5x7 digits, one bit per cheese wedge
@@ -400,7 +402,7 @@ class PatternMouseClock : public EffectWithId<PatternMouseClock>
             for (int row = 0; row < 5; row++)
                 for (int col = 0; col < 3; col++)
                     if (letters[i][row] & (4 >> col))
-                        Pixel(MATRIX_WIDTH - 7 + i * 4 + col, MATRIX_HEIGHT - 6 + row, color);
+                        Pixel(MATRIX_WIDTH - 7 + i * 4 + col, AMPM_Y + row, color);
     }
 
     // Side view of a mouse, 9x6, facing right. b = body, p = pink, e = eye

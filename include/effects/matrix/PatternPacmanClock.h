@@ -37,11 +37,12 @@ private:
     static constexpr int DIGIT_GRID_H     = 7;
     static constexpr int PELLET_SPACING   = 2;          // pixels between pellet centers
     static constexpr int PELLET_SIZE      = 0;          // 0 = single pixel (looks best on 64x32)
-    static constexpr int TIME_Y           = 5;          // top of digit grid
-    static constexpr int PATROL_Y         = 27;         // Pac-Man patrol line
+    static constexpr int Y_OFFSET         = (MATRIX_HEIGHT > 32) ? (MATRIX_HEIGHT - 32) / 2 : 0;
+    static constexpr int TIME_Y           = 5 + Y_OFFSET;          // top of digit grid
+    static constexpr int PATROL_Y         = 27 + Y_OFFSET;         // Pac-Man patrol line
     static constexpr int PACMAN_RADIUS    = 4;
-    static constexpr int AMPM_X           = MATRIX_WIDTH - 7;    // AM/PM, bottom right (12h mode)
-    static constexpr int AMPM_Y           = MATRIX_HEIGHT - 6;
+    static constexpr int AMPM_X           = MATRIX_WIDTH - 7;    // AM/PM, right side (12h mode)
+    static constexpr int AMPM_Y           = (MATRIX_HEIGHT > 32) ? (PATROL_Y - 2) : (MATRIX_HEIGHT - 6);
 
     // Digit X positions: HH : MM  (colon is drawn separately)
     // Approximate centers so the whole clock is nicely centered on 64 px
@@ -402,37 +403,37 @@ private:
         // RIGHT-facing body sprites (1 = yellow)
         static constexpr uint8_t spr[3][9][9] = {
             { // almost closed
-                {0,0,1,1,1,1,1,0,0},
+                {0,0,0,1,1,1,0,0,0},
                 {0,1,1,1,1,1,1,1,0},
-                {1,1,1,1,1,1,1,1,1},
+                {0,1,1,1,1,1,1,1,1},
                 {1,1,1,1,1,1,1,1,0},
                 {1,1,1,1,1,1,1,0,0},
                 {1,1,1,1,1,1,1,1,0},
-                {1,1,1,1,1,1,1,1,1},
+                {0,1,1,1,1,1,1,1,1},
                 {0,1,1,1,1,1,1,1,0},
-                {0,0,1,1,1,1,1,0,0},
+                {0,0,0,1,1,1,0,0,0},
             },
             { // half open
-                {0,0,1,1,1,1,1,0,0},
+                {0,0,0,1,1,1,0,0,0},
                 {0,1,1,1,1,1,1,1,0},
-                {1,1,1,1,1,1,1,1,0},
+                {0,1,1,1,1,1,1,1,0},
                 {1,1,1,1,1,1,1,0,0},
                 {1,1,1,1,1,1,0,0,0},
                 {1,1,1,1,1,1,1,0,0},
-                {1,1,1,1,1,1,1,1,0},
                 {0,1,1,1,1,1,1,1,0},
-                {0,0,1,1,1,1,1,0,0},
+                {0,1,1,1,1,1,1,1,0},
+                {0,0,0,1,1,1,0,0,0},
             },
             { // wide open
-                {0,0,1,1,1,1,1,0,0},
+                {0,0,0,1,1,1,0,0,0},
                 {0,1,1,1,1,1,1,0,0},
-                {1,1,1,1,1,1,0,0,0},
+                {0,1,1,1,1,1,0,0,0},
                 {1,1,1,1,1,0,0,0,0},
                 {1,1,1,1,0,0,0,0,0},
                 {1,1,1,1,1,0,0,0,0},
-                {1,1,1,1,1,1,0,0,0},
+                {0,1,1,1,1,1,0,0,0},
                 {0,1,1,1,1,1,1,0,0},
-                {0,0,1,1,1,1,1,0,0},
+                {0,0,0,1,1,1,0,0,0},
             },
         };
 
@@ -459,6 +460,7 @@ private:
         };
 
         // Draw body
+        const uint16_t yellow16 = g()->to16bit(CRGB::Yellow);
         for (int sy = 0; sy < 9; sy++)
         {
             for (int sx = 0; sx < 9; sx++)
@@ -466,7 +468,7 @@ private:
                 if (!spr[m][sy][sx]) continue;
                 int px, py;
                 mapPixel(sx, sy, px, py);
-                g()->setPixel(px, py, CRGB::Yellow);
+                g()->setPixel(px, py, yellow16);
             }
         }
 
@@ -474,7 +476,7 @@ private:
         // In the right-facing sprite the eye sits at (col=2, row=2)
         int px, py;
         mapPixel(2, 2, px, py);
-        g()->setPixel(px, py, CRGB::Black);
+        g()->setPixel(px, py, g()->to16bit(CRGB::Black));
     }
 
     // ---- Animation updates ----
