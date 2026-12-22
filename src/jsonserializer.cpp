@@ -315,6 +315,11 @@ bool RemoveJSONFile(const String & fileName)
     g_Analyzer.Pause();
 #endif
     bool result = UserFS.remove(fileName);
+    // Remove any leftover backup so an explicit reset cannot be undone on reboot
+    // by LoadJSONFile()'s missing-primary recovery fallback.
+    const String bakFileName = fileName + ".bak";
+    if (UserFS.exists(bakFileName))
+        UserFS.remove(bakFileName);
 #if ENABLE_AUDIO
     g_Analyzer.Resume();
 #endif

@@ -521,6 +521,12 @@ bool SocketServer::ProcessIncomingConnectionsLoop()
                 {
                     if (cbSent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
                         debugV("Response send skipped: client receive buffer full");
+                    else if (cbSent > 0)
+                    {
+                        debugE("Partial response send: %zd of %zu bytes, closing connection\n",
+                               cbSent, sizeof(response));
+                        break;
+                    }
                     else
                         debugE("Response send failed: res=%zd, errno=%d (%s)\n",
                                cbSent, errno, strerror(errno));

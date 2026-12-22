@@ -29,6 +29,7 @@
 #include "build_info.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -816,16 +817,53 @@ static void DoGpio(const cli_argv &argv)
 #if configUSE_TRACE_FACILITY && configUSE_STATS_FORMATTING_FUNCTIONS
 static void PrintTaskList()
 {
+    struct TaskSnapshot
+    {
+        std::array<char, configMAX_TASK_NAME_LEN> name{};
+        eTaskState state = eInvalid;
+        UBaseType_t priority = 0;
+        configSTACK_DEPTH_TYPE stackHighWaterMark = 0;
+        UBaseType_t taskNumber = 0;
+        int core = -1;
+    };
+
     const UBaseType_t count = uxTaskGetNumberOfTasks();
     std::vector<TaskStatus_t> tasks(count + 4);
     const UBaseType_t actual = uxTaskGetSystemState(tasks.data(), tasks.size(), nullptr);
     tasks.resize(actual);
 
-    cli_write("\nName          State      Prio  Stack  Num Core\n");
+    // Copy borrowed pcTaskName pointers into owned storage before any console I/O
+    // that could block while a self-deleting task is reclaimed.
+    std::vector<TaskSnapshot> snapshots;
+    snapshots.reserve(actual);
     for (const auto& t : tasks)
     {
+        TaskSnapshot s;
+        if (t.pcTaskName)
+        {
+            std::strncpy(s.name.data(), t.pcTaskName, s.name.size() - 1);
+            s.name.back() = '\0';
+        }
+        else
+        {
+            s.name[0] = '?';
+            s.name[1] = '\0';
+        }
+        s.state = t.eCurrentState;
+        s.priority = t.uxCurrentPriority;
+        s.stackHighWaterMark = t.usStackHighWaterMark;
+        s.taskNumber = t.xTaskNumber;
+#if CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID
+        s.core = (t.xCoreID == tskNO_AFFINITY) ? -1 : static_cast<int>(t.xCoreID);
+#endif
+        snapshots.push_back(s);
+    }
+
+    cli_write("\nName          State      Prio  Stack  Num Core\n");
+    for (const auto& s : snapshots)
+    {
         char state = '?';
-        switch (t.eCurrentState)
+        switch (s.state)
         {
             case eRunning:   state = 'X'; break;
             case eReady:     state = 'R'; break;
@@ -834,19 +872,13 @@ static void PrintTaskList()
             case eDeleted:   state = 'D'; break;
             default:         break;
         }
-        const int core =
-#if CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID
-            (t.xCoreID == tskNO_AFFINITY) ? -1 : static_cast<int>(t.xCoreID);
-#else
-            -1;
-#endif
         cli_printf("%-14s\t%c\t%lu\t%lu\t%lu\t%d\n",
-                   t.pcTaskName ? t.pcTaskName : "?",
+                   s.name.data(),
                    state,
-                   static_cast<unsigned long>(t.uxCurrentPriority),
-                   static_cast<unsigned long>(t.usStackHighWaterMark),
-                   static_cast<unsigned long>(t.xTaskNumber),
-                   core);
+                   static_cast<unsigned long>(s.priority),
+                   static_cast<unsigned long>(s.stackHighWaterMark),
+                   static_cast<unsigned long>(s.taskNumber),
+                   s.core);
     }
 }
 #endif
@@ -1709,7 +1741,15 @@ void ProcessCLIByte(char c, std::shared_ptr<ConsoleSession> session)
         // CR triggers command dispatch. Echo the newline so the terminal
         // moves to the next line before command output appears.
         session->WriteRaw("\r\n");
-        RunCommand(cmd, session);
+        if (session->LineOverflow())
+        {
+            session->WriteLine("Error: command line too long (max 256 chars)");
+            session->SetLineOverflow(false);
+        }
+        else
+        {
+            RunCommand(cmd, session);
+        }
         cmd.clear();
         break;
     }
@@ -1723,7 +1763,10 @@ void ProcessCLIByte(char c, std::shared_ptr<ConsoleSession> session)
     {
         constexpr size_t kMaxCliLineLength = 256;
         if (cmd.size() >= kMaxCliLineLength)
+        {
+            session->SetLineOverflow(true);
             break;
+        }
         if (session->EchoEnabled())
             session->WriteRaw(c);
         cmd += c;
