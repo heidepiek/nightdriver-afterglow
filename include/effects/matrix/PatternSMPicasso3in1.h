@@ -2,6 +2,9 @@
 
 #include "effectmanager.h"
 
+#include <algorithm>
+#include <cmath>
+
 // Inspired by https://editor.soulmatelights.com/gallery/1177-picasso-3in1
 
 struct TrackingObject {
@@ -30,9 +33,9 @@ class PatternSMPicasso3in1 : public EffectWithId<PatternSMPicasso3in1>
     static constexpr int trackingOBJECT_MAX_COUNT = 100U;
     // maximum number of tracked objects (greatly affects memory consumption)
     TrackingObject trackingObjects[trackingOBJECT_MAX_COUNT];
-    static constexpr int enlargedOBJECT_MAX_COUNT = (MATRIX_WIDTH * 2);
+    static constexpr int enlargedOBJECT_MAX_COUNT = std::min(MATRIX_WIDTH * 2, trackingOBJECT_MAX_COUNT);
     // maximum number of complex tracked objects
-    // (less than trackingOBJECT_MAX_COUNT)
+    // (never exceeds trackingOBJECT_MAX_COUNT)
     uint8_t enlargedObjectNUM; // используемое в эффекте количество объектов
     long enlargedObjectTime[enlargedOBJECT_MAX_COUNT] {0};
     int _scale {-1};
@@ -74,9 +77,18 @@ class PatternSMPicasso3in1 : public EffectWithId<PatternSMPicasso3in1>
                 trackingObjects[i].state = random8();
                 trackingObjects[i].speedX = (trackingObjects[i].state - trackingObjects[i].hue) / 25;
             }
-            if (trackingObjects[i].state != trackingObjects[i].hue && trackingObjects[i].speedX)
+            if (trackingObjects[i].state != trackingObjects[i].hue && trackingObjects[i].speedX != 0.0f)
             {
-                trackingObjects[i].hue += trackingObjects[i].speedX;
+                const float diff = static_cast<float>(trackingObjects[i].state) - static_cast<float>(trackingObjects[i].hue);
+                if (std::fabs(diff) <= std::fabs(trackingObjects[i].speedX))
+                {
+                    trackingObjects[i].hue = trackingObjects[i].state;
+                    trackingObjects[i].speedX = 0.0f;
+                }
+                else
+                {
+                    trackingObjects[i].hue = static_cast<uint8_t>(trackingObjects[i].hue + trackingObjects[i].speedX);
+                }
             }
         }
     }
@@ -194,12 +206,15 @@ class PatternSMPicasso3in1 : public EffectWithId<PatternSMPicasso3in1>
 
     void RecalibrateDrawnObjects()
     {
+        int count;
         if (Scale < 34U) // если масштаб до 34
-            enlargedObjectNUM = (Scale - 1U) / 32.0 * (enlargedOBJECT_MAX_COUNT - 3U) + 3U;
+            count = static_cast<int>((Scale - 1U) / 32.0f * (enlargedOBJECT_MAX_COUNT - 3U) + 3U);
         else if (Scale >= 68U) // если масштаб больше 67
-            enlargedObjectNUM = (Scale - 68U) / 32.0 * (enlargedOBJECT_MAX_COUNT - 3U) + 3U;
+            count = static_cast<int>((Scale - 68U) / 32.0f * (enlargedOBJECT_MAX_COUNT - 3U) + 3U);
         else // для масштабов посередине
-            enlargedObjectNUM = (Scale - 34U) / 33.0 * (enlargedOBJECT_MAX_COUNT - 1U) + 1U;
+            count = static_cast<int>((Scale - 34U) / 33.0f * (enlargedOBJECT_MAX_COUNT - 1U) + 1U);
+
+        enlargedObjectNUM = static_cast<uint8_t>(std::clamp(count, 2, enlargedOBJECT_MAX_COUNT));
     }
 
     void Start() override

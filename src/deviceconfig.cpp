@@ -160,7 +160,7 @@ void DeviceConfig::SaveToJSON() const
 DeviceConfig::DeviceConfig()
 {
     writerIndex = g_ptrSystem->GetJSONWriter().RegisterWriter(
-        [this] { assert(SaveToJSONFile(DEVICE_CONFIG_FILE, *this)); }
+        [this] { [[maybe_unused]] const bool rv = SaveToJSONFile(DEVICE_CONFIG_FILE, *this); assert(rv); }
     );
 
     InitializeDefaultStrips();
