@@ -1,0 +1,53 @@
+# CodeRabbit configuration for NightDriverStrip-afterglow
+# Tuned for embedded ESP32/ESP32-S3/C3/C5/C6/P4 C++26 firmware.
+language: "en-US"
+
+reviews:
+  profile: "assertive"
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  collapse_walkthrough: true
+  auto_review:
+    enabled: true
+    drafts: false
+
+  path_filters:
+    - "!assets/**"
+    - "!site/dist/**"
+    - "!config/timezones.json"
+    - "!**/*.gif"
+    - "!**/*.jpg"
+    - "!**/*.jpeg"
+    - "!**/*.png"
+    - "!**/*.bin"
+    - "!**/*.raw"
+
+  path_instructions:
+    - path: "**/*.{h,hpp,cpp,c}"
+      instructions: |
+        This is embedded ESP32-family C++26 firmware compiled with -fno-exceptions and -Wstack-usage=4096.
+        - Unrecoverable fatal errors intentionally call Panic() (include/nd_panic.h), which logs to the RTC flight recorder and reboots. Do NOT flag Panic() as missing error handling or missing test coverage.
+        - Do NOT recommend writing hardware mocks/stubs or on-target unit tests for DMA, I2S, SPI, PARLIO, HUB75, WS281x, WiFi, or visual LED animations. Unit tests only make sense for pure host-side math, bounds, and wire-protocol/framing parsers.
+        - Prioritize real defects: memory/lifetime bugs (dangling std::string_view/std::span, unsafe captured `this` in FreeRTOS tasks), concurrency/ISR/flash-lock hazards (no logging inside critical sections), buffer overflows, integer/loop underflows (uint8_t/uint16_t), silent narrowing (e.g., CRGB::HTMLColorCode truncated to uint16_t), partial I/O, and stack blowups.
+        - Avoid cosmetic style churn and preserve existing technical comments.
+        - Use float / std::sinf / std::cosf (hardware FPU on ESP32/S3), not double or lossy 8-bit sin8/cos8 replacements.
+        - globals.h must be the first quoted include in .cpp and non-leaf headers.
+        - Respect #if ENABLE_WIFI / no-net compatibility.
+
+    - path: "include/effects/**"
+      instructions: |
+        Effect headers are intentionally header-only leaf headers (no matching .cpp, do NOT include globals.h directly).
+        Preserve the artistic intent and math of community effects (Stefan Petrick, Aurora, SoulMate).
+        Focus findings on real bugs: out-of-bounds pixel/array writes, uint8_t loop underflows, uninitialized members, wrong color overloads (CRGB::HTMLColorCode passed to uint16_t RGB565 setPixel), and hardcoded 64x32 assumptions that break 64x64 or other sizes.
+
+    - path: "tools/**/*.py"
+      instructions: |
+        Focus on framing/protocol correctness, partial socket reads/writes, EINTR handling, explicit CLI flag handling (do not silently override explicit user flags), and cross-platform behavior (macOS/Linux/Windows).
+
+    - path: "site/src/**/*.{js,jsx}"
+      instructions: |
+        Focus on real React/data bugs (missing useEffect dependencies, abort/race handling, NaN/divide-by-zero, misleading chart scaling, colliding SVG gradient IDs). Skip minor stylistic preferences.
+
+chat:
+  auto_reply: true

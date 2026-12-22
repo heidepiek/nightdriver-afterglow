@@ -155,16 +155,17 @@ std::optional<EOrder> ParseColorOrder(std::string_view str)
 namespace
 {
     // Coordinates DeviceConfig::RemovePersisted() with queued/in-flight JSONWriter saves
-    // so a pending automatic save cannot recreate /device.cfg after a reset request.
+    // using a monotonic generation fence: pre-reset queued saves are skipped after a reset,
+    // while explicit post-reset SaveToJSON() / FlushToDisk() calls continue to work.
     std::mutex s_persistenceMutex;
-    bool s_persistenceDisabled = false;
+    uint64_t s_saveGeneration = 0;
+    uint64_t s_resetGeneration = 0;
 }
 
 void DeviceConfig::SaveToJSON() const
 {
     std::lock_guard<std::mutex> lock(s_persistenceMutex);
-    if (s_persistenceDisabled)
-        return;
+    ++s_saveGeneration;
 
     g_ptrSystem->GetJSONWriter().FlagWriter(writerIndex);
 }
@@ -175,7 +176,7 @@ DeviceConfig::DeviceConfig()
         [this]
         {
             std::lock_guard<std::mutex> lock(s_persistenceMutex);
-            if (s_persistenceDisabled)
+            if (s_saveGeneration <= s_resetGeneration)
                 return;
 
             [[maybe_unused]] const bool rv = SaveToJSONFile(DEVICE_CONFIG_FILE, *this);
@@ -344,7 +345,7 @@ bool DeviceConfig::DeserializeFromJSON(const JsonObjectConst& jsonObject, bool s
 void DeviceConfig::RemovePersisted()
 {
     std::lock_guard<std::mutex> lock(s_persistenceMutex);
-    s_persistenceDisabled = true;
+    s_resetGeneration = s_saveGeneration;
     RemoveJSONFile(DEVICE_CONFIG_FILE);
 }
 
@@ -834,8 +835,7 @@ bool DeviceConfig::FlushToDisk()
         persistedStrips = strips;
     }
     std::lock_guard<std::mutex> persistenceLock(s_persistenceMutex);
-    if (s_persistenceDisabled)
-        return false;
+    ++s_saveGeneration;
 
     return SaveToJSONFile(DEVICE_CONFIG_FILE, *this);
 }

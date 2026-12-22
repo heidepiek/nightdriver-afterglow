@@ -250,17 +250,38 @@ bool SaveToJSONFile(const String & fileName, IJSONSerializable& object)
         return false;
     }
 
-    UserFS.remove(fileName);
+    const String bakFileName = fileName + ".bak";
+    bool hasBackup = false;
+    if (UserFS.exists(fileName))
+    {
+        UserFS.remove(bakFileName);
+        if (!UserFS.rename(fileName, bakFileName))
+        {
+            debugE("Unable to back up %s to %s before replacing!", fileName.c_str(), bakFileName.c_str());
+            UserFS.remove(tmpFileName);
+#if ENABLE_AUDIO
+            g_Analyzer.Resume();
+#endif
+            return false;
+        }
+        hasBackup = true;
+    }
+
     const bool renamed = UserFS.rename(tmpFileName, fileName);
     if (!renamed)
     {
         debugE("Unable to replace %s with %s!", fileName.c_str(), tmpFileName.c_str());
         UserFS.remove(tmpFileName);
+        if (hasBackup)
+            UserFS.rename(bakFileName, fileName);
 #if ENABLE_AUDIO
         g_Analyzer.Resume();
 #endif
         return false;
     }
+
+    if (hasBackup)
+        UserFS.remove(bakFileName);
 
 #if ENABLE_AUDIO
     g_Analyzer.Resume();
