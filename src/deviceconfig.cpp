@@ -152,15 +152,35 @@ std::optional<EOrder> ParseColorOrder(std::string_view str)
     return std::nullopt;
 }
 
+namespace
+{
+    // Coordinates DeviceConfig::RemovePersisted() with queued/in-flight JSONWriter saves
+    // so a pending automatic save cannot recreate /device.cfg after a reset request.
+    std::mutex s_persistenceMutex;
+    bool s_persistenceDisabled = false;
+}
+
 void DeviceConfig::SaveToJSON() const
 {
+    std::lock_guard<std::mutex> lock(s_persistenceMutex);
+    if (s_persistenceDisabled)
+        return;
+
     g_ptrSystem->GetJSONWriter().FlagWriter(writerIndex);
 }
 
 DeviceConfig::DeviceConfig()
 {
     writerIndex = g_ptrSystem->GetJSONWriter().RegisterWriter(
-        [this] { [[maybe_unused]] const bool rv = SaveToJSONFile(DEVICE_CONFIG_FILE, *this); assert(rv); }
+        [this]
+        {
+            std::lock_guard<std::mutex> lock(s_persistenceMutex);
+            if (s_persistenceDisabled)
+                return;
+
+            [[maybe_unused]] const bool rv = SaveToJSONFile(DEVICE_CONFIG_FILE, *this);
+            assert(rv);
+        }
     );
 
     InitializeDefaultStrips();
@@ -220,7 +240,12 @@ bool DeviceConfig::SerializeToJSON(JsonObject& jsonObject, bool includeSensitive
     #endif
 
     JsonArray stripArray = jsonDoc[StripsTag].to<JsonArray>();
-    for (const auto& sc : strips)
+    std::vector<StripConfig> stripsSnapshot;
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        stripsSnapshot = persistedStrips;
+    }
+    for (const auto& sc : stripsSnapshot)
     {
         JsonObject obj = stripArray.add<JsonObject>();
         obj["pin"] = sc.dataPin;
@@ -297,6 +322,11 @@ bool DeviceConfig::DeserializeFromJSON(const JsonObjectConst& jsonObject, bool s
     {
         InitializeDefaultStrips();
     }
+    else
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        persistedStrips = strips;
+    }
 
 
     if (ntpServer.isEmpty())
@@ -313,6 +343,8 @@ bool DeviceConfig::DeserializeFromJSON(const JsonObjectConst& jsonObject, bool s
 
 void DeviceConfig::RemovePersisted()
 {
+    std::lock_guard<std::mutex> lock(s_persistenceMutex);
+    s_persistenceDisabled = true;
     RemoveJSONFile(DEVICE_CONFIG_FILE);
 }
 
@@ -797,19 +829,32 @@ void DeviceConfig::SetTapDetection(bool newTapDetection)
 
 bool DeviceConfig::FlushToDisk()
 {
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        persistedStrips = strips;
+    }
+    std::lock_guard<std::mutex> persistenceLock(s_persistenceMutex);
+    if (s_persistenceDisabled)
+        return false;
+
     return SaveToJSONFile(DEVICE_CONFIG_FILE, *this);
 }
 
 void DeviceConfig::SetStrips(const std::vector<StripConfig>& newStrips)
 {
-    if (strips == newStrips)
-        return;
-    strips = newStrips;
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        if (strips == newStrips && persistedStrips == newStrips)
+            return;
+        strips = newStrips;
+        persistedStrips = newStrips;
+    }
     SaveToJSON();
 }
 
 bool DeviceConfig::SetStrip(size_t index, const StripConfig& config)
 {
+    std::lock_guard<std::mutex> lock(_mutex);
     if (index >= strips.size())
         return false;
     if (strips[index] == config)
@@ -820,12 +865,14 @@ bool DeviceConfig::SetStrip(size_t index, const StripConfig& config)
 
 bool DeviceConfig::AddStrip(const StripConfig& config)
 {
+    std::lock_guard<std::mutex> lock(_mutex);
     strips.push_back(config);
     return true;
 }
 
 bool DeviceConfig::RemoveStrip(size_t index)
 {
+    std::lock_guard<std::mutex> lock(_mutex);
     if (index >= strips.size())
         return false;
     strips.erase(strips.begin() + index);
@@ -935,4 +982,6 @@ void DeviceConfig::InitializeDefaultStrips()
         sc.enabled = true;
         strips.push_back(sc);
     }
+    std::lock_guard<std::mutex> lock(_mutex);
+    persistedStrips = strips;
 }

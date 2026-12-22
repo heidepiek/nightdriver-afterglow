@@ -211,14 +211,23 @@ bool SaveToJSONFile(const String & fileName, IJSONSerializable& object)
         return false;
     }
 
+    const size_t expectedBytes = measureJson(jsonDoc);
+    if (expectedBytes == 0)
+    {
+        debugE("Serialized JSON for %s is empty, skipping write!", fileName.c_str());
+        return false;
+    }
+
+    const String tmpFileName = fileName + ".tmp";
+
 #if ENABLE_AUDIO
     g_Analyzer.Pause();
 #endif
-    auto file = UserFS.open(fileName, FILE_WRITE);
+    auto file = UserFS.open(tmpFileName, FILE_WRITE);
 
     if (!file)
     {
-        debugE("Unable to open file %s to write JSON!", fileName.c_str());
+        debugE("Unable to open temp file %s to write JSON!", tmpFileName.c_str());
 #if ENABLE_AUDIO
         g_Analyzer.Resume();
 #endif
@@ -226,15 +235,27 @@ bool SaveToJSONFile(const String & fileName, IJSONSerializable& object)
     }
 
     size_t bytesWritten = serializeJson(jsonDoc, file);
-    debugI("Number of bytes written to JSON file %s: %zu", fileName.c_str(), (size_t)bytesWritten);
+    debugI("Number of bytes written to JSON file %s: %zu (expected %zu)", fileName.c_str(), (size_t)bytesWritten, (size_t)expectedBytes);
 
     file.flush();
     file.close();
 
-    if (bytesWritten == 0)
+    if (bytesWritten != expectedBytes)
     {
-        debugE("Unable to write JSON to file %s!", fileName.c_str());
-        UserFS.remove(fileName);
+        debugE("Incomplete JSON write to %s (%zu/%zu bytes), keeping previous file!", fileName.c_str(), (size_t)bytesWritten, (size_t)expectedBytes);
+        UserFS.remove(tmpFileName);
+#if ENABLE_AUDIO
+        g_Analyzer.Resume();
+#endif
+        return false;
+    }
+
+    UserFS.remove(fileName);
+    const bool renamed = UserFS.rename(tmpFileName, fileName);
+    if (!renamed)
+    {
+        debugE("Unable to replace %s with %s!", fileName.c_str(), tmpFileName.c_str());
+        UserFS.remove(tmpFileName);
 #if ENABLE_AUDIO
         g_Analyzer.Resume();
 #endif
