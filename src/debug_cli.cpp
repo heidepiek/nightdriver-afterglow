@@ -813,6 +813,44 @@ static void DoGpio(const cli_argv &argv)
     });
 }
 
+#if configUSE_TRACE_FACILITY && configUSE_STATS_FORMATTING_FUNCTIONS
+static void PrintTaskList()
+{
+    const UBaseType_t count = uxTaskGetNumberOfTasks();
+    std::vector<TaskStatus_t> tasks(count + 4);
+    const UBaseType_t actual = uxTaskGetSystemState(tasks.data(), tasks.size(), nullptr);
+    tasks.resize(actual);
+
+    cli_write("\nName          State      Prio  Stack  Num Core\n");
+    for (const auto& t : tasks)
+    {
+        char state = '?';
+        switch (t.eCurrentState)
+        {
+            case eRunning:   state = 'X'; break;
+            case eReady:     state = 'R'; break;
+            case eBlocked:   state = 'B'; break;
+            case eSuspended: state = 'S'; break;
+            case eDeleted:   state = 'D'; break;
+            default:         break;
+        }
+        const int core =
+#if CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID
+            (t.xCoreID == tskNO_AFFINITY) ? -1 : static_cast<int>(t.xCoreID);
+#else
+            -1;
+#endif
+        cli_printf("%-14s\t%c\t%lu\t%lu\t%lu\t%d\n",
+                   t.pcTaskName ? t.pcTaskName : "?",
+                   state,
+                   static_cast<unsigned long>(t.uxCurrentPriority),
+                   static_cast<unsigned long>(t.usStackHighWaterMark),
+                   static_cast<unsigned long>(t.xTaskNumber),
+                   core);
+    }
+}
+#endif
+
 static void DoDump(const cli_argv &argv)
 {
     if (argv.size() < 2)
@@ -855,37 +893,7 @@ static void DoDump(const cli_argv &argv)
 #if configUSE_TRACE_FACILITY && configUSE_STATS_FORMATTING_FUNCTIONS
     else if (StringCompareInsensitive(sub, "tasks"))
     {
-        const UBaseType_t count = uxTaskGetNumberOfTasks();
-        std::vector<TaskStatus_t> tasks(count + 4);
-        const UBaseType_t actual = uxTaskGetSystemState(tasks.data(), tasks.size(), nullptr);
-        cli_write("\nName          State      Prio  Stack  Num Core\n");
-        for (UBaseType_t i = 0; i < actual; ++i)
-        {
-            const auto& t = tasks[i];
-            char state = '?';
-            switch (t.eCurrentState)
-            {
-                case eRunning:   state = 'X'; break;
-                case eReady:     state = 'R'; break;
-                case eBlocked:   state = 'B'; break;
-                case eSuspended: state = 'S'; break;
-                case eDeleted:   state = 'D'; break;
-                default:         break;
-            }
-            const int core =
-#if CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID
-                (t.xCoreID == tskNO_AFFINITY) ? -1 : static_cast<int>(t.xCoreID);
-#else
-                -1;
-#endif
-            cli_printf("%-14s\t%c\t%lu\t%lu\t%lu\t%d\n",
-                       t.pcTaskName ? t.pcTaskName : "?",
-                       state,
-                       static_cast<unsigned long>(t.uxCurrentPriority),
-                       static_cast<unsigned long>(t.usStackHighWaterMark),
-                       static_cast<unsigned long>(t.xTaskNumber),
-                       core);
-        }
+        PrintTaskList();
     }
 #endif
     else
@@ -1544,39 +1552,7 @@ static const command core_commands[] = {
 #endif
 #if configUSE_TRACE_FACILITY && configUSE_STATS_FORMATTING_FUNCTIONS
     {"tasks", "Display FreeRTOS task list", "Task List:",
-     [](const cli_argv &) {
-         const UBaseType_t count = uxTaskGetNumberOfTasks();
-         std::vector<TaskStatus_t> tasks(count + 4);
-         const UBaseType_t actual = uxTaskGetSystemState(tasks.data(), tasks.size(), nullptr);
-         cli_write("\nName          State      Prio  Stack  Num Core\n");
-         for (UBaseType_t i = 0; i < actual; ++i)
-         {
-             const auto& t = tasks[i];
-             char state = '?';
-             switch (t.eCurrentState)
-             {
-                 case eRunning:   state = 'X'; break;
-                 case eReady:     state = 'R'; break;
-                 case eBlocked:   state = 'B'; break;
-                 case eSuspended: state = 'S'; break;
-                 case eDeleted:   state = 'D'; break;
-                 default:         break;
-             }
-             const int core =
-#if CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID
-                 (t.xCoreID == tskNO_AFFINITY) ? -1 : static_cast<int>(t.xCoreID);
-#else
-                 -1;
-#endif
-             cli_printf("%-14s\t%c\t%lu\t%lu\t%lu\t%d\n",
-                        t.pcTaskName ? t.pcTaskName : "?",
-                        state,
-                        static_cast<unsigned long>(t.uxCurrentPriority),
-                        static_cast<unsigned long>(t.usStackHighWaterMark),
-                        static_cast<unsigned long>(t.xTaskNumber),
-                        core);
-         }
-     }},
+     [](const cli_argv &) { PrintTaskList(); }},
 #endif
     {"tempoffset", "[degrees] View or set ambient temperature calibration offset (°F)", "Temperature offset:",
      [](const cli_argv &argv) {
