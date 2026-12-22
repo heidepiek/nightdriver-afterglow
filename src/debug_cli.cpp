@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <cstring>
 #include <driver/gpio.h>
 #include <esp_app_desc.h>
@@ -291,7 +292,7 @@ void RunCommand(std::string_view cmd_line, std::shared_ptr<ConsoleSession> sessi
 
         if (it != g_CommandTable.end())
         {
-            if ((*it)->announcement)
+            if ((*it)->announcement && session)
             {
                 session->WriteText((*it)->announcement);
                 session->WriteText("\n");
@@ -1084,10 +1085,26 @@ static void DoStrip(const cli_argv &argv)
         else if (StringCompareInsensitive(prop, "enable"))
         {
             std::string_view val = argv[4];
-            bool enable = (StringCompareInsensitive(val, "on") ||
-                           StringCompareInsensitive(val, "true") ||
-                           StringCompareInsensitive(val, "1") ||
-                           StringCompareInsensitive(val, "yes"));
+            bool enable = false;
+            if (StringCompareInsensitive(val, "on") ||
+                StringCompareInsensitive(val, "true") ||
+                StringCompareInsensitive(val, "1") ||
+                StringCompareInsensitive(val, "yes"))
+            {
+                enable = true;
+            }
+            else if (StringCompareInsensitive(val, "off") ||
+                     StringCompareInsensitive(val, "false") ||
+                     StringCompareInsensitive(val, "0") ||
+                     StringCompareInsensitive(val, "no"))
+            {
+                enable = false;
+            }
+            else
+            {
+                cli_print("Invalid enable value: '", val, "' (valid: on, off, true, false, 1, 0, yes, no)\n");
+                return;
+            }
             sc.enabled = enable;
             config.SetStrip(ch, sc);
             cli_print("Channel ", ch, enable ? " enabled." : " disabled.", kApplyNotice);
@@ -1568,7 +1585,7 @@ static const command core_commands[] = {
              char *endptr = nullptr;
              std::string argStr(argv[1]);
              float offset = std::strtof(argStr.c_str(), &endptr);
-             if (endptr == argStr.c_str())
+             if (endptr == argStr.c_str() || *endptr != '\0' || !std::isfinite(offset))
              {
                  cli_printf("Invalid temperature offset: %s\n", argStr.c_str());
                  return;
@@ -1727,10 +1744,15 @@ void ProcessCLIByte(char c, std::shared_ptr<ConsoleSession> session)
         break;
 
     default:
+    {
+        constexpr size_t kMaxCliLineLength = 256;
+        if (cmd.size() >= kMaxCliLineLength)
+            break;
         if (session->EchoEnabled())
             session->WriteRaw(c);
         cmd += c;
         break;
+    }
     }
 }
 

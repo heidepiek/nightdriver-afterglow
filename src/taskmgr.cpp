@@ -320,7 +320,12 @@ String NightDriverTaskManager::GetStackUsageSummary() const
     AppendTaskStackUsage(output, "Serial", _taskSerial, DEFAULT_STACK_SIZE);
     AppendTaskStackUsage(output, "Color", _taskColorData, 4096);
 
-    for (const auto& effectTask : _vEffectTasks)
+    std::vector<TaskHandle_t> effectTasksSnapshot;
+    {
+        std::lock_guard<std::mutex> lock(_effectTasksMutex);
+        effectTasksSnapshot = _vEffectTasks;
+    }
+    for (const auto& effectTask : effectTasksSnapshot)
     {
         const char* taskName = pcTaskGetName(effectTask);
         AppendTaskStackUsage(output, taskName ? taskName : "Effect", effectTask, DEFAULT_STACK_SIZE);
@@ -342,6 +347,7 @@ TaskHandle_t NightDriverTaskManager::StartEffectThread(EffectTaskFunction functi
     Serial.print( str_sprintf(">> Launching %s Effect Thread.  Mem: %zu, LargestBlk: %zu, PSRAM Free: %zu/%zu, ", name, (size_t)ESP.getFreeHeap(), (size_t)ESP.getMaxAllocHeap(), (size_t)ESP.getFreePsram(), (size_t)ESP.getPsramSize()) );
 
     if (xTaskCreatePinnedToCore(EffectTaskEntry, name, DEFAULT_STACK_SIZE, pTaskParams.get(), priority, &effectTask, core) == pdPASS) {
+        std::lock_guard<std::mutex> lock(_effectTasksMutex);
         _vEffectTasks.push_back(effectTask);
         // Ownership transferred successfully to the thread
         pTaskParams.release();

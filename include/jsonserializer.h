@@ -36,6 +36,7 @@
 #include <ArduinoJson.h>
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 template <class E>
@@ -95,6 +96,7 @@ class JSONWriter
 
     struct WriterEntry;
 
+    mutable std::mutex writersMutex;
     std::vector<std::shared_ptr<WriterEntry>> writers;
     std::atomic_ulong        latestFlagMs;
     std::atomic_bool         flushRequested;
