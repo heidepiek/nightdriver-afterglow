@@ -341,6 +341,12 @@ bool SocketServer::ProcessIncomingConnectionsLoop()
                 break;
             }
 
+            if (COMPRESSED_HEADER_SIZE > _maxPacketSize || compressedSize > _maxPacketSize - COMPRESSED_HEADER_SIZE)
+            {
+                debugE("Compressed packet size %lu exceeds buffer limit %lu!\n", (unsigned long)compressedSize, (unsigned long)_maxPacketSize);
+                break;
+            }
+
             if (false == ReadUntilNBytesReceived(new_socket, COMPRESSED_HEADER_SIZE + compressedSize))
             {
                 debugE("Could not read compressed data from stream\n");
@@ -509,11 +515,15 @@ bool SocketServer::ProcessIncomingConnectionsLoop()
                                             .watts        = g_Values.Watts
                                         };
 
-                int cbSent = write(new_socket, &response, sizeof(response));
-                if (cbSent != sizeof(response))
+                // Non-blocking send so a stalled client that stops reading cannot block the socket server.
+                ssize_t cbSent = send(new_socket, &response, sizeof(response), MSG_DONTWAIT);
+                if (cbSent != static_cast<ssize_t>(sizeof(response)))
                 {
-                    debugE("Response send failed: res=%d, errno=%d (%s)\n",
-                           cbSent, errno, strerror(errno));
+                    if (cbSent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+                        debugV("Response send skipped: client receive buffer full");
+                    else
+                        debugE("Response send failed: res=%zd, errno=%d (%s)\n",
+                               cbSent, errno, strerror(errno));
                 }
             }
         }
