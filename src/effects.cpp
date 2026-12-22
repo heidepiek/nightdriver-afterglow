@@ -132,6 +132,8 @@
     #include "effects/matrix/PatternMandala.h"
     #include "effects/matrix/PatternMaze.h"
     #include "effects/matrix/PatternMisc.h"
+    #include "effects/matrix/PatternMouseClock.h"
+    #include "effects/matrix/PatternPacmanClock.h"
     #include "effects/matrix/PatternPongClock.h"
 #if ENABLE_AUDIO
     #include "effects/matrix/PatternPulse.h"
@@ -421,6 +423,8 @@ void LoadEffectFactories()
             Effect<PatternAnimatedGIF>("Tesseract", GIFIdentifier::Tesseract),
             Effect<PatternAnimatedGIF>("Nyancat", GIFIdentifier::Nyancat),
             Effect<PatternLife>(),
+            Effect<PatternMouseClock>(),
+            Effect<PatternPacmanClock>(),
             Effect<PatternCircuit>()
         );
 
