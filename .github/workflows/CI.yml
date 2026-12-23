@@ -18,11 +18,17 @@ on:
       - 'docs/**'
       - '**.md'
       - 'site/**'
+      - 'tools/nightdriver_client.py'
+      - 'tools/test_*.py'
+      - '.github/workflows/python-tests.yml'
   pull_request:
     paths-ignore:
       - 'docs/**'
       - '**.md'
       - 'site/**'
+      - 'tools/nightdriver_client.py'
+      - 'tools/test_*.py'
+      - '.github/workflows/python-tests.yml'
   workflow_dispatch:
     inputs:
       skip_linux:
