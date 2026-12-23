@@ -257,6 +257,8 @@ void GFXBase::drawLineF(float x1, float y1, float x2, float y2, const CRGB &col1
         x += xinc;
         y += yinc;
     }
+    if (steps > static_cast<float>(stepCount))
+        drawPixelXYF_Wu(x2, y2, c2);
 }
 
 // drawSafeFilledCircleF
@@ -875,7 +877,7 @@ void GFXBase::Expand(int centerX, int centerY, int radius, uint8_t dimm)
 
     while (currentRadius > 0)
     {
-        int a = radius, b = 0;
+        int a = currentRadius, b = 0;
         int radiusError = 1 - a;
 
         int nextRadius = currentRadius - 1;

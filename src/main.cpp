@@ -711,14 +711,11 @@ void loop()
     while(true)
     {
         g_Values.LastLoopHeartbeat.store(millis(), std::memory_order_relaxed);
-        #if !ENABLE_WIFI
-        // When networking is enabled, Debug Loop (priority 2) drains USB serial RX so heavy effects
-        // cannot starve loopTask (priority 1). Keep polling here for no-net builds.
+        // Sole owner of USB serial RX input for ConsoleManager.
         while (Serial.available())
         {
             ConsoleManager::Instance().FeedSerialByte(static_cast<char>(Serial.read()));
         }
-        #endif
 
         SystemHardwareHub::Instance().Tick();
 
@@ -726,12 +723,14 @@ void loop()
             EVERY_N_MILLIS(20)
             {
                 #if ENABLE_WEBSERVER
-                if (g_ptrSystem->HasWebServer() && !g_ptrSystem->GetWebServer().IsCaptivePortalActive())
+                if (!nd_network::IsNetworkConnected() &&
+                    g_ptrSystem->HasWebServer() && !g_ptrSystem->GetWebServer().IsCaptivePortalActive())
                 {
                     g_pImprovSerial->loop();
                 }
                 #else
-                g_pImprovSerial->loop();
+                if (!nd_network::IsNetworkConnected())
+                    g_pImprovSerial->loop();
                 #endif
             }
         #endif

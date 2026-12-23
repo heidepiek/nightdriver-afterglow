@@ -289,11 +289,13 @@ const std::vector<std::shared_ptr<LEDStripEffect>> & EffectManager::EffectsList(
 
 size_t EffectManager::EffectCount() const
 {
+    std::lock_guard<std::recursive_mutex> lock(_effectsMutex);
     return _vEffects.size();
 }
 
 bool EffectManager::AreEffectsEnabled() const
 {
+    std::lock_guard<std::recursive_mutex> lock(_effectsMutex);
     return std::any_of(_vEffects.begin(), _vEffects.end(), [](const auto& pEffect){ return pEffect->IsEnabled(); } );
 }
 
@@ -314,6 +316,8 @@ LEDStripEffect& EffectManager::GetCurrentEffect() const
     size_t idx = _iCurrentEffect.load(std::memory_order_acquire);
     if (idx < _vEffects.size())
         return *_vEffects[idx];
+    if (_vEffects.empty())
+        Panic("EffectManager::GetCurrentEffect() called with no effects");
     return *_vEffects[0];
 }
 
@@ -509,7 +513,7 @@ std::shared_ptr<LEDStripEffect> EffectManager::CopyEffect(size_t index)
 
     auto& sourceEffect = _vEffects[index];
 
-    auto jsonEffectFactories = g_ptrEffectFactories->GetJSONFactories();
+    const auto& jsonEffectFactories = g_ptrEffectFactories->GetJSONFactories();
     auto factoryEntry = jsonEffectFactories.find(static_cast<int>(sourceEffect->effectId()));
 
     if (factoryEntry == jsonEffectFactories.end())
