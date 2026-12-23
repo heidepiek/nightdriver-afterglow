@@ -77,11 +77,14 @@ public:
     bool ShowColors() const { return _showColors; }
 
     std::string& StringBuffer() { return _buffer; }
+    bool LineOverflow() const { return _lineOverflow; }
+    void SetLineOverflow(bool overflow) { _lineOverflow = overflow; }
 
 private:
     IConsoleSink* _sink;
     bool _echo = true;
     bool _showColors = true;
+    bool _lineOverflow = false;
     std::string _buffer;
 };
 

@@ -213,15 +213,33 @@ bool DeviceConfig::SerializeToJSON(JsonObject& jsonObject, bool includeSensitive
 {
     auto jsonDoc = CreateJsonDocument();
 
+    String hostnameSnapshot;
+    String locationSnapshot;
+    String countryCodeSnapshot;
+    String timeZoneSnapshot;
+    String ntpServerSnapshot;
+    String apiKeySnapshot;
+    std::vector<StripConfig> stripsSnapshot;
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        hostnameSnapshot = hostname;
+        locationSnapshot = location;
+        countryCodeSnapshot = countryCode;
+        timeZoneSnapshot = timeZone;
+        ntpServerSnapshot = ntpServer;
+        apiKeySnapshot = openWeatherApiKey;
+        stripsSnapshot = persistedStrips;
+    }
+
     // Add serialization logic for additional settings to this code
-    jsonDoc[HostnameTag] = hostname;
-    jsonDoc[LocationTag] = location;
+    jsonDoc[HostnameTag] = hostnameSnapshot;
+    jsonDoc[LocationTag] = locationSnapshot;
     jsonDoc[LocationIsZipTag] = locationIsZip;
-    jsonDoc[CountryCodeTag] = countryCode;
-    jsonDoc[TimeZoneTag] = timeZone;
+    jsonDoc[CountryCodeTag] = countryCodeSnapshot;
+    jsonDoc[TimeZoneTag] = timeZoneSnapshot;
     jsonDoc[Use24HourClockTag] = use24HourClock;
     jsonDoc[UseCelsiusTag] = useCelsius;
-    jsonDoc[NTPServerTag] = ntpServer;
+    jsonDoc[NTPServerTag] = ntpServerSnapshot;
     jsonDoc[RememberCurrentEffectTag] = rememberCurrentEffect;
     jsonDoc[PowerLimitTag] = powerLimit;
     // Only serialize showVUMeter if the VU meter is enabled in the build
@@ -241,11 +259,6 @@ bool DeviceConfig::SerializeToJSON(JsonObject& jsonObject, bool includeSensitive
     #endif
 
     JsonArray stripArray = jsonDoc[StripsTag].to<JsonArray>();
-    std::vector<StripConfig> stripsSnapshot;
-    {
-        std::lock_guard<std::mutex> lock(_mutex);
-        stripsSnapshot = persistedStrips;
-    }
     for (const auto& sc : stripsSnapshot)
     {
         JsonObject obj = stripArray.add<JsonObject>();
@@ -260,7 +273,7 @@ bool DeviceConfig::SerializeToJSON(JsonObject& jsonObject, bool includeSensitive
 
 
     if (includeSensitive)
-        jsonDoc[OpenWeatherApiKeyTag] = openWeatherApiKey;
+        jsonDoc[OpenWeatherApiKeyTag] = apiKeySnapshot;
 
     return SetIfNotOverflowed(jsonDoc, jsonObject, __PRETTY_FUNCTION__);
 }
@@ -316,7 +329,7 @@ bool DeviceConfig::DeserializeFromJSON(const JsonObjectConst& jsonObject, bool s
 
     if (jsonObject[StripsTag].is<JsonArrayConst>())
     {
-        SetStripsFromJSON(jsonObject[StripsTag].as<JsonArrayConst>());
+        SetStripsFromJSON(jsonObject[StripsTag].as<JsonArrayConst>(), skipWrite);
     }
 
     if (strips.empty())
@@ -333,13 +346,14 @@ bool DeviceConfig::DeserializeFromJSON(const JsonObjectConst& jsonObject, bool s
     if (ntpServer.isEmpty())
         ntpServer = NTP_SERVER_DEFAULT;
 
+    bool ok = true;
     if (jsonObject[TimeZoneTag].is<String>())
-        return SetTimeZone(jsonObject[TimeZoneTag], true);
+        ok = SetTimeZone(jsonObject[TimeZoneTag], true);
 
-    if (!skipWrite)
+    if (!skipWrite && ok)
         SaveToJSON();
 
-    return true;
+    return ok;
 }
 
 void DeviceConfig::RemovePersisted()
@@ -671,7 +685,10 @@ bool DeviceConfig::SetTimeZone(const String& newTimeZone, bool skipWrite)
 
     tzset();
 
-    timeZone = newTimeZone;
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        timeZone = newTimeZone;
+    }
     if (!skipWrite)
         SaveToJSON();
 
@@ -840,7 +857,7 @@ bool DeviceConfig::FlushToDisk()
     return SaveToJSONFile(DEVICE_CONFIG_FILE, *this);
 }
 
-void DeviceConfig::SetStrips(const std::vector<StripConfig>& newStrips)
+void DeviceConfig::SetStrips(const std::vector<StripConfig>& newStrips, bool skipWrite)
 {
     {
         std::lock_guard<std::mutex> lock(_mutex);
@@ -849,7 +866,8 @@ void DeviceConfig::SetStrips(const std::vector<StripConfig>& newStrips)
         strips = newStrips;
         persistedStrips = newStrips;
     }
-    SaveToJSON();
+    if (!skipWrite)
+        SaveToJSON();
 }
 
 bool DeviceConfig::SetStrip(size_t index, const StripConfig& config)
@@ -879,7 +897,7 @@ bool DeviceConfig::RemoveStrip(size_t index)
     return true;
 }
 
-bool DeviceConfig::SetStripsFromJSON(const JsonArrayConst& array)
+bool DeviceConfig::SetStripsFromJSON(const JsonArrayConst& array, bool skipWrite)
 {
     std::vector<StripConfig> newStrips;
     for (JsonObjectConst stripObj : array)
@@ -904,7 +922,7 @@ bool DeviceConfig::SetStripsFromJSON(const JsonArrayConst& array)
     }
     if (newStrips.empty())
         return false;
-    SetStrips(newStrips);
+    SetStrips(newStrips, skipWrite);
     return true;
 }
 

@@ -196,6 +196,7 @@ class ColorClient:
         self.frames_captured = 0
         self.frames_in_error = 0
         self.internal_buffer = b'' # Internal buffer for partial frames
+        self._reader_stopped = False
 
 
     def __enter__(self):
@@ -339,12 +340,14 @@ class ColorClient:
                 hex_rings = (width + 1) // 2
                 hex_num_leds = 3 * hex_rings * (hex_rings - 1) + 1
                 hex_bytes = hex_num_leds * 3
-                probe_needed = (hex_bytes + 4) - len(self.internal_buffer)
-                if probe_needed > 0:
+                probe_target = hex_bytes + 4
+                if len(self.internal_buffer) < probe_target:
                     probe_time = max(0.0, duration_seconds - (time.time() - start_time))
-                    more = self._get_data_from_queue(probe_needed, probe_time)
+                    more = self._get_data_from_queue(probe_target, probe_time)
                     if more:
-                        self.internal_buffer += more
+                        # _get_data_from_queue already consumed internal_buffer into `more`
+                        # and left any extra bytes beyond probe_target in internal_buffer.
+                        self.internal_buffer = more + self.internal_buffer
                 if len(self.internal_buffer) >= hex_bytes + 4 and self.internal_buffer[hex_bytes:hex_bytes + 4] == b'DRLC':
                     self.is_hex_display = True
                     if self.verbose: print(f"capture_frames: Auto-detected hex display ({hex_num_leds} pixels inside {width}x{height} header).")
@@ -453,6 +456,98 @@ class ColorClient:
 
         if self.verbose: print(f"capture_frames: Exiting. Total frames captured: {self.frames_captured}, Total frames in error: {self.frames_in_error}")
         return frames
+
+    def _drain_queue_nonblocking(self):
+        """Move all immediately available chunks from data_queue into internal_buffer."""
+        buf = bytearray(self.internal_buffer) if not isinstance(self.internal_buffer, bytearray) else self.internal_buffer
+        while True:
+            try:
+                chunk = self.data_queue.get_nowait()
+            except queue.Empty:
+                break
+            if chunk is None:
+                self._reader_stopped = True
+                break
+            buf.extend(chunk)
+        self.internal_buffer = buf
+
+    def read_latest_frame(self, timeout_seconds=0.05):
+        """
+        Drain any backlog and return only the newest complete DRLC frame without
+        decoding discarded frames. Preserves trailing partial-frame bytes for the
+        next call. Does not affect capture_frames() / offline GIF captures.
+        """
+        if not isinstance(self.internal_buffer, bytearray):
+            self.internal_buffer = bytearray(self.internal_buffer)
+
+        deadline = time.time() + timeout_seconds
+        latest = None
+
+        while True:
+            self._drain_queue_nonblocking()
+            buf = self.internal_buffer
+            pos = 0
+            header_bytes = b'DRLC'
+
+            while True:
+                idx = buf.find(header_bytes, pos)
+                if idx == -1:
+                    # Keep up to 3 trailing bytes in case a DRLC header is split across chunks.
+                    keep_from = max(pos, len(buf) - 3)
+                    del buf[:keep_from]
+                    break
+
+                if len(buf) - idx < 12:
+                    # Partial header; wait for more bytes on next pass.
+                    del buf[:idx]
+                    break
+
+                width, height = struct.unpack('<II', buf[idx + 4:idx + 12])
+                # Guard against accidental "DRLC" byte sequences inside raw RGB payloads
+                # while still permitting long 1D strips (e.g. 1200x1 or 5000x1).
+                if width == 0 or height == 0 or width * height > 262144:
+                    pos = idx + 1
+                    continue
+                if self.is_hex_display:
+                    hex_rings = (width + 1) // 2
+                    num_leds = 3 * hex_rings * (hex_rings - 1) + 1
+                else:
+                    num_leds = width * height
+                pixel_data_size = num_leds * 3
+                frame_end = idx + 12 + pixel_data_size
+
+                if len(buf) < frame_end:
+                    # Partial payload; retain from this frame's header for the next read.
+                    del buf[:idx]
+                    break
+
+                latest = (width, height, bytes(buf[idx + 12:frame_end]), num_leds)
+                pos = frame_end
+
+            if latest is not None:
+                width, height, payload, num_leds = latest
+                pixels = [
+                    (payload[i * 3], payload[i * 3 + 1], payload[i * 3 + 2])
+                    for i in range(num_leds)
+                ]
+                self.frames_captured += 1
+                return {'width': width, 'height': height, 'pixels': pixels}
+
+            if self._reader_stopped:
+                return None
+
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                return None
+
+            try:
+                chunk = self.data_queue.get(timeout=min(remaining, 0.02))
+            except queue.Empty:
+                continue
+            if chunk is None:
+                self._reader_stopped = True
+                return None
+            self.internal_buffer.extend(chunk)
 
 
 def frame_to_image(frame, scale, is_hex_display, layout, mapping):
@@ -903,10 +998,10 @@ def live_view(host, layout="auto", verbose=False, gain=1.0, scale=None, mapping=
                 if event.type == pygame.QUIT:
                     running = False
 
-            latest_frames = client.capture_frames(duration_seconds=0.1)
+            new_frame = client.read_latest_frame(timeout_seconds=0.05)
 
-            if latest_frames:
-                frame = latest_frames[-1]
+            if new_frame is not None:
+                frame = new_frame
             elif 'frame' not in locals() or not frame:
                 # No frames received yet, just pump events and wait
                 clock.tick(60)
@@ -1033,12 +1128,45 @@ def restore_configuration(client, input_filename):
 
     if 'effects' in config:
         print("Restoring effects...")
-        # This is a simplified restore. A more robust implementation might need to handle
-        # deleting, adding, and reordering effects to match the backup perfectly.
+        live_effects_resp = client.get_effects()
+        if not isinstance(live_effects_resp, dict) or 'Effects' not in live_effects_resp:
+            print("Error: failed to fetch live effect list from device; restore incomplete.")
+            sys.exit(1)
+
+        live_effects = live_effects_resp['Effects']
+        live_by_name = {}
+        for idx, live_effect in enumerate(live_effects):
+            name = live_effect.get('name') if isinstance(live_effect, dict) else None
+            if name:
+                live_by_name.setdefault(name.strip().lower(), []).append(idx)
+
+        backup_name_counts = {}
+        for effect_config in config['effects']:
+            backup_name = effect_config.get('name')
+            if backup_name:
+                key = backup_name.strip().lower()
+                backup_name_counts[key] = backup_name_counts.get(key, 0) + 1
+
         for i, effect_config in enumerate(config['effects']):
-            if 'settings' in effect_config:
-                print(f"  Restoring settings for effect {i}...")
-                client.set_effect_settings(i, effect_config['settings'])
+            if 'settings' not in effect_config:
+                continue
+            backup_name = effect_config.get('name')
+            if not backup_name:
+                print(f"  Skipping effect {i}: backup entry has no 'name' field")
+                continue
+            key = backup_name.strip().lower()
+            if backup_name_counts.get(key, 0) > 1:
+                print(f"  Warning: skipping effect '{backup_name}' (duplicate name in backup)")
+                continue
+            matches = live_by_name.get(key, [])
+            if len(matches) == 1:
+                target_idx = matches[0]
+                print(f"  Restoring settings for effect '{backup_name}' (index {target_idx})...")
+                client.set_effect_settings(target_idx, effect_config['settings'])
+            elif len(matches) > 1:
+                print(f"  Warning: skipping effect '{backup_name}' (ambiguous match at indices {matches})")
+            else:
+                print(f"  Warning: skipping effect '{backup_name}' (not found on device)")
 
     print("Restore complete.")
 

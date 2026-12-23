@@ -115,6 +115,7 @@ class  EffectManager : public IJSONSerializable
 
     std::atomic<size_t> _iCurrentEffect{0};
     std::atomic<int64_t> _requestedEffectIndex{-1};
+    std::atomic<bool> _skipSavePending{false};
     mutable std::recursive_mutex _effectsMutex;
 
     uint _effectStartTime;
@@ -129,7 +130,7 @@ class  EffectManager : public IJSONSerializable
     std::vector<std::reference_wrapper<IFrameEventListener>> _frameEventListeners;
     std::vector<std::reference_wrapper<IEffectEventListener>> _effectEventListeners;
 
-    void ApplyEffectChange(size_t i);
+    void ApplyEffectChange(size_t i, bool skipSave = false);
     void ProcessPendingEffectChange();
     void construct(bool clearTempEffect);
 
@@ -258,8 +259,8 @@ public:
     bool AreEffectsEnabled() const;
     size_t GetCurrentEffectIndex() const;
     LEDStripEffect& GetCurrentEffect() const;
-    const String & GetCurrentEffectName() const;
-    void SetCurrentEffectIndex(size_t i);
+    String GetCurrentEffectName() const;
+    void SetCurrentEffectIndex(size_t i, bool skipSave = false);
     uint GetTimeUsedByCurrentEffect() const;
     uint GetTimeRemainingForCurrentEffect() const;
     uint GetEffectiveInterval() const;

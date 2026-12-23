@@ -32,12 +32,15 @@
 
 #include "globals.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <gfxfont.h>
 #include <memory>
 #include <numbers>
 #include <numeric>
-#include <unordered_map>
+#include <string_view>
+#include <utility>
 
 #include "effectmanager.h"
 #include "effects/matrix/Boid.h"
@@ -254,6 +257,8 @@ void GFXBase::drawLineF(float x1, float y1, float x2, float y2, const CRGB &col1
         x += xinc;
         y += yinc;
     }
+    if (steps > static_cast<float>(stepCount))
+        drawPixelXYF_Wu(x2, y2, c2);
 }
 
 // drawSafeFilledCircleF
@@ -627,7 +632,7 @@ void GFXBase::loadPalette(int index)
 
 void GFXBase::setPalette(const String& paletteName)
 {
-    static const std::unordered_map<const char*, int> paletteMap = {
+    static constexpr std::array<std::pair<std::string_view, int>, 9> kPalettes = {{
         {"Rainbow", 0},
         {"Ocean", 1},
         {"Cloud", 2},
@@ -637,14 +642,19 @@ void GFXBase::setPalette(const String& paletteName)
         {"Heat", 6},
         {"Lava", 7},
         {"Ice", 8}
-    };
+    }};
 
-    auto it = paletteMap.find(paletteName.c_str());
-    if (it != paletteMap.end()) {
-        loadPalette(it->second);
-    } else if (paletteName == "Random") {
-        RandomPalette();
+    const std::string_view target(paletteName.c_str(), paletteName.length());
+    for (const auto& [name, index] : kPalettes)
+    {
+        if (name == target)
+        {
+            loadPalette(index);
+            return;
+        }
     }
+    if (target == "Random")
+        RandomPalette();
 }
 
 void GFXBase::listPalettes()
@@ -867,7 +877,7 @@ void GFXBase::Expand(int centerX, int centerY, int radius, uint8_t dimm)
 
     while (currentRadius > 0)
     {
-        int a = radius, b = 0;
+        int a = currentRadius, b = 0;
         int radiusError = 1 - a;
 
         int nextRadius = currentRadius - 1;
@@ -1118,7 +1128,7 @@ void GFXBase::DimAll(uint8_t value)
 
 CRGB GFXBase::ColorFromCurrentPalette(uint8_t index, uint8_t brightness, TBlendType blendType) const
 {
-    return ColorFromPalette(_currentPalette, index, brightness, _currentBlendType);
+    return ColorFromPalette(_currentPalette, index, brightness, blendType);
 }
 
 CRGB GFXBase::HsvToRgb(uint8_t h, uint8_t s, uint8_t v)
@@ -1148,7 +1158,7 @@ CRGB GFXBase::HsvToRgb(uint8_t h, uint8_t s, uint8_t v)
     {
         _ptrNoise->noise_x += nx;
         _ptrNoise->noise_y += ny;
-        _ptrNoise->noise_z += nx;
+        _ptrNoise->noise_z += nz;
         _ptrNoise->noise_scale_x = sx;
         _ptrNoise->noise_scale_y = sy;
     }
@@ -1184,15 +1194,15 @@ CRGB GFXBase::HsvToRgb(uint8_t h, uint8_t s, uint8_t v)
         // move delta pixelwise
         for (uint32_t y = 0; y < _height; y++)
         {
-            uint16_t amount = _ptrNoise->noise[0][y] * amt;
-            uint8_t delta = _width - 1 - (amount / 256);
+            const uint16_t amount = _ptrNoise->noise[0][y] * amt;
+            const int delta = std::clamp(static_cast<int>(_width) - 1 - static_cast<int>(amount / 256), 0, static_cast<int>(_width) - 1);
 
             // Process up to the end less the delta
-            for (uint32_t x = 0; x < _width - delta; x++)
+            for (uint32_t x = 0; x < _width - static_cast<uint32_t>(delta); x++)
                 ledsTemp[XY(x, y)] = leds[XY(x + delta, y)];
 
             // Do the tail portion while wrapping around
-            for (uint32_t x = _width - delta; x < _width; x++)
+            for (uint32_t x = _width - static_cast<uint32_t>(delta); x < _width; x++)
                 ledsTemp[XY(x, y)] = leds[XY(x + delta - _width, y)];
         }
 
@@ -1275,14 +1285,14 @@ CRGB GFXBase::HsvToRgb(uint8_t h, uint8_t s, uint8_t v)
         // move delta pixelwise
         for (uint32_t x = 0; x < _width; x++)
         {
-            uint16_t amount = _ptrNoise->noise[x][0] * amt;
-            uint8_t delta = _height - 1 - (amount / 256);
+            const uint16_t amount = _ptrNoise->noise[x][0] * amt;
+            const int delta = std::clamp(static_cast<int>(_height) - 1 - static_cast<int>(amount / 256), 0, static_cast<int>(_height) - 1);
 
-            for (uint32_t y = 0; y < _height - delta; y++)
+            for (uint32_t y = 0; y < _height - static_cast<uint32_t>(delta); y++)
             {
                 ledsTemp[XY(x, y)] = leds[XY(x, y + delta)];
             }
-            for (uint32_t y = _height - delta; y < _height; y++)
+            for (uint32_t y = _height - static_cast<uint32_t>(delta); y < _height; y++)
             {
                 ledsTemp[XY(x, y)] = leds[XY(x, y + delta - _height)];
             }

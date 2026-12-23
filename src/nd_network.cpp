@@ -648,8 +648,9 @@ namespace nd_network
 
     void RequestSystemReboot(uint32_t inMs)
     {
-        g_bRebootRequested = true;
         g_ulRebootAtMillis = millis() + inMs;
+        std::atomic_thread_fence(std::memory_order_release);
+        g_bRebootRequested = true;
     }
 
     bool IsRebootRequested()
@@ -794,7 +795,7 @@ namespace nd_network
     // directly.  Limited to 63 characters in both cases, which is the WPA2 ssid limit.
     bool ReadWiFiConfig(WifiCredSource source, String &WiFi_ssid, String &WiFi_password)
     {
-        char szBuffer[64];
+        char szBuffer[65];
         nvs_handle_t nvsROHandle;
         if (nvs_open("storage", NVS_READONLY, &nvsROHandle) != ESP_OK) return false;
 
@@ -827,17 +828,42 @@ namespace nd_network
     // pairs than you could read, but they wouldn't work on WiFi anyway.
     bool WriteWiFiConfig(WifiCredSource source, const String &WiFi_ssid, const String &WiFi_password)
     {
+        if (WiFi_ssid.length() > 32 || WiFi_password.length() > 64)
+            return false;
+
         nvs_handle_t nvsRWHandle;
         if (nvs_open("storage", NVS_READWRITE, &nvsRWHandle) != ESP_OK) return false;
 
-        bool success = (safe_nvs_set_str(nvsRWHandle, GetWiFiConfigKey(source, "WiFi_ssid").c_str(), WiFi_ssid.c_str()) == ESP_OK) &&
-                       (safe_nvs_set_str(nvsRWHandle, GetWiFiConfigKey(source, "WiFi_password").c_str(), WiFi_password.c_str()) == ESP_OK);
+        const String ssidKey = GetWiFiConfigKey(source, "WiFi_ssid");
+        const String passKey = GetWiFiConfigKey(source, "WiFi_password");
 
-        if (success)
+        char prevSsid[65];
+        char prevPass[65];
+        size_t prevSsidLen = std::size(prevSsid);
+        size_t prevPassLen = std::size(prevPass);
+        const bool hadPrevSsid = (nvs_get_str(nvsRWHandle, ssidKey.c_str(), prevSsid, &prevSsidLen) == ESP_OK);
+        const bool hadPrevPass = (nvs_get_str(nvsRWHandle, passKey.c_str(), prevPass, &prevPassLen) == ESP_OK);
+
+        bool success = (safe_nvs_set_str(nvsRWHandle, ssidKey.c_str(), WiFi_ssid.c_str()) == ESP_OK) &&
+                       (safe_nvs_set_str(nvsRWHandle, passKey.c_str(), WiFi_password.c_str()) == ESP_OK) &&
+                       (safe_nvs_commit(nvsRWHandle) == ESP_OK);
+
+        if (!success)
         {
+            // Roll back so a partial write never leaves a mixed SSID/password pair.
+            if (hadPrevSsid)
+                safe_nvs_set_str(nvsRWHandle, ssidKey.c_str(), prevSsid);
+            else
+                safe_nvs_erase_key(nvsRWHandle, ssidKey.c_str());
+
+            if (hadPrevPass)
+                safe_nvs_set_str(nvsRWHandle, passKey.c_str(), prevPass);
+            else
+                safe_nvs_erase_key(nvsRWHandle, passKey.c_str());
+
             safe_nvs_commit(nvsRWHandle);
         }
-        if (success)
+        else
         {
             if (WiFi.isConnected() || WiFi.status() == WL_CONNECT_FAILED)
             {
@@ -934,10 +960,14 @@ namespace nd_network
         TickType_t notifyWait = 0;
         for (;;)
         {
-            if (g_bRebootRequested && millis() >= g_ulRebootAtMillis)
+            if (g_bRebootRequested)
             {
-                debugW("Rebooting system as requested...");
-                ESP.restart();
+                std::atomic_thread_fence(std::memory_order_acquire);
+                if (static_cast<int32_t>(millis() - g_ulRebootAtMillis) >= 0)
+                {
+                    debugW("Rebooting system as requested...");
+                    ESP.restart();
+                }
             }
 
             if (g_resetWifiTimeout.exchange(false))
@@ -1044,7 +1074,6 @@ namespace nd_network
 
             auto &networkReader = g_ptrSystem->GetNetworkReader();
             unsigned long now = millis();
-            unsigned long nextEventMs = 1000;
 
             for (auto &entryPtr : networkReader.readers)
             {
@@ -1054,12 +1083,9 @@ namespace nd_network
                 unsigned long interval = entry.readInterval.load();
                 if (interval)
                 {
-                    unsigned long target = entry.lastReadMs.load() + interval;
-                    if (target <= now || (now < entry.lastReadMs.load()))
+                    const unsigned long elapsed = now - entry.lastReadMs.load();
+                    if (elapsed >= interval)
                         entry.flag.store(true);
-
-                    unsigned long remaining = (target > now) ? (target - now) : 0;
-                    if (remaining < nextEventMs) nextEventMs = remaining;
                 }
 
                 if (entry.flag.exchange(false))
@@ -1068,7 +1094,30 @@ namespace nd_network
                     entry.lastReadMs.store(millis());
                 }
             }
-            notifyWait = pdMS_TO_TICKS(nextEventMs);
+
+            // Recompute remaining waits from a fresh timestamp so a slow callback
+            // does not push earlier periodic readers out by an extra full interval.
+            const unsigned long afterMs = millis();
+            unsigned long nextEventMs = 1000;
+            for (const auto &entryPtr : networkReader.readers)
+            {
+                const auto &entry = *entryPtr;
+                if (entry.canceled.load()) continue;
+                const unsigned long interval = entry.readInterval.load();
+                if (!interval) continue;
+
+                const unsigned long elapsed = afterMs - entry.lastReadMs.load();
+                if (elapsed >= interval)
+                {
+                    nextEventMs = 1;
+                    break;
+                }
+                nextEventMs = std::min(nextEventMs, interval - elapsed);
+            }
+
+            // Clamp after tick conversion so a 100 Hz tick config cannot truncate
+            // pdMS_TO_TICKS(1) to 0 and turn this priority-5 task into a busy loop.
+            notifyWait = std::max<TickType_t>(1, pdMS_TO_TICKS(nextEventMs));
         }
     }
 

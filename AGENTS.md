@@ -115,6 +115,7 @@ Accessible via Serial (115200). Core logic in `src/debug_cli.cpp`. Supports fuzz
     *   **`cli_write(std::string_view)`:** Use for literal strings, usage text, banners, tables, and static notices. Sends the string view straight to `ConsoleSession::WriteText()`, avoiding `vsnprintf` stack buffering, heap allocations, and format parsing overhead.
     *   **`cli_print(Args&&...)`:** Use for token concatenation, status messages, and error notices involving `std::string_view`, characters, booleans, and integers. Uses a C++ variadic fold expression with non-template primitive outputters (`std::to_chars` for numbers). Completely eliminates `%.*s` and `(int)sv.size()` string-view overrun risks with near-zero runtime/flash cost.
     *   **`cli_printf(fmt, ...)`:** Reserve strictly for aligned columnar tables, hex dumps, and formatting where field widths (`%2zu`, `%-20s`) or floating-point precision (`%.1f`) are genuinely required.
+*   **Single-owner USB serial RX:** `g_pImprovSerial->loop()` (`include/improvserial.h`) also reads `Serial.available()`/`Serial.read()`. Never add a second `Serial.read()` loop in another task (e.g., `Debug Loop`); keep `loop()` as the sole owner and gate Improv on `!nd_network::IsNetworkConnected()`.
 
 ---
 
@@ -123,6 +124,8 @@ Accessible via Serial (115200). Core logic in `src/debug_cli.cpp`. Supports fuzz
 ### Code Stability & Networking
 *   **"No-Net" Compatibility:** Always verify builds with `ENABLE_WIFI=0` (using `demo` env).
 *   **Guards:** Guard network-specific code with `#if ENABLE_WIFI`.
+*   **FreeRTOS Tick Clamping:** When guaranteeing a non-zero wait in a task loop, clamp *after* conversion (`std::max<TickType_t>(1, pdMS_TO_TICKS(ms))`), not before—on 100 Hz tick configs, `pdMS_TO_TICKS(1)` truncates to `0` and turns high-priority loops into busy-spins.
+*   **Persistence Backup Hygiene:** `LoadJSONFile()` recovers `.bak` if the primary file is missing; explicit resets (`RemoveJSONFile()`) must delete `.bak` too even when the primary is absent, or old settings reappear on reboot.
 
 ### Adding New Effects
 *   **Foundation graphics stability:** New effects should take full advantage of our extensive pixel-bashing primitives in `GFXBase` and `GFXHex`. Avoid modifying foundational graphics classes to suit a single effect without careful consideration of how that change might impact scores of other effects.
@@ -170,4 +173,6 @@ The `tools/` directory contains diagnostic, auditing, and maintenance utilities.
 *   **Target Discovery (`tools/show_envs.py`):** Lists all defined board environments for reference if you are unsure which environment to target.
 *   **Batch Verification (`tools/build_all.py`):** Iterates through all targets. Very slow; prefer targeting the specific environment you are working on (e.g., `pio run -e demo`, `-e mesmerizer`, `-e tinyled-demo`).
 *   **Build Cache Hygiene (`.pio/build_cache`):** When major library versions change, unity build bundles change, or headers were previously missing, `.pio/build_cache` can serve stale object files containing stub/weak symbols that clash with new implementations (e.g. `multiple definition of fl::net::wifi::...`). If duplicate symbol linker errors occur across FastLED or framework unity objects, purge the cache with `rm -rf .pio/build_cache`.
+*   **PlatformIO Binary Consistency:** If multiple `pio` binaries are installed (e.g., `/usr/local/bin/pio` from `~/.platformio/penv` vs a Homebrew/pip `pio`), mixing versions causes `project.checksum` mismatches that wipe `.pio/build/<env>` even under `--target nobuild`. Stick to one binary (`/usr/local/bin/pio`).
+*   **ESP32-S3 Soft-Reset Hardware Quirks (Waveshare):** Both the ES7210 audio ADC (`I2S: min=0 max=0`) and native USB-CDC (`HWCDC`) RX (TX still works, RX dead) can wedge across `esptool`/soft resets. Cold power-cycle / unplug-replug USB before chasing phantom software regressions.
 *   **🚨 Reading the size report:** PlatformIO's `Flash:` percentage **excludes the `.eh_frame` section**, even though `.eh_frame` is allocated and sits inside a `LOAD` segment, so it really *is* written into `firmware.bin`. On kitch that hid ~130KB: the report said "95.4%" while the actual app image was 102.9% of `app0`. Decide whether a board fits by comparing `firmware.bin`'s size against the app partition in `config/partitions_custom-*.csv`, never by the percentage. `tools/merge_image.py` now enforces this on every build and fails it if the app image does not fit.

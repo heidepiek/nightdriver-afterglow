@@ -125,19 +125,26 @@ namespace ArduinoJson
         JsonArray colors = doc.to<JsonArray>();
 
         for (auto& color: palette.entries)
-            colors.add(color);
+        {
+            if (!colors.add(color))
+                return false;
+        }
 
         return dst.set(doc);
     }
 
     CRGBPalette16 Converter<CRGBPalette16>::fromJson(JsonVariantConst src)
     {
-        CRGB colors[16];
-        int colorIndex = 0;
+        CRGB colors[16]{};
+        size_t colorIndex = 0;
 
         JsonArrayConst componentsArray = src.as<JsonArrayConst>();
         for (JsonVariantConst value : componentsArray)
+        {
+            if (colorIndex >= 16)
+                break;
             colors[colorIndex++] = value.as<CRGB>();
+        }
 
         return CRGBPalette16(colors);
     }
@@ -171,6 +178,18 @@ bool LoadJSONFile(const String & fileName, JsonDocument& jsonDoc)
     bool jsonReadSuccessful = false;
 
     auto file = UserFS.open(fileName);
+    if (!file)
+    {
+        const String bakFileName = fileName + ".bak";
+        if (UserFS.exists(bakFileName))
+        {
+            debugW("Primary JSON file %s missing; recovering backup %s", fileName.c_str(), bakFileName.c_str());
+            if (UserFS.rename(bakFileName, fileName))
+                file = UserFS.open(fileName);
+            else
+                file = UserFS.open(bakFileName);
+        }
+    }
 
     if (file)
     {
@@ -295,17 +314,24 @@ bool RemoveJSONFile(const String & fileName)
 #if ENABLE_AUDIO
     g_Analyzer.Pause();
 #endif
-    bool result = UserFS.remove(fileName);
+    // Remove any leftover backup FIRST so a concurrent LoadJSONFile() cannot
+    // recover the backup between removing the primary and checking for .bak.
+    const String bakFileName = fileName + ".bak";
+    bool bakRemoved = true;
+    if (UserFS.exists(bakFileName))
+        bakRemoved = UserFS.remove(bakFileName);
+    const bool primaryRemoved = UserFS.remove(fileName);
 #if ENABLE_AUDIO
     g_Analyzer.Resume();
 #endif
-    return result;
+    return primaryRemoved && bakRemoved;
 }
 
 size_t JSONWriter::RegisterWriter(const std::function<void()>& writer)
 {
     // Add a writer to the collection. Returns the index of the added writer, for use with FlagWriter()
 
+    std::lock_guard<std::mutex> lock(writersMutex);
     // Add the writer with its flag unset
     writers.push_back(std::make_shared<WriterEntry>(writer));
     return writers.size() - 1;
@@ -314,12 +340,16 @@ size_t JSONWriter::RegisterWriter(const std::function<void()>& writer)
 void JSONWriter::FlagWriter(size_t index)
 {
     // Flag a writer for invocation and wake up the task that calls them
+    std::shared_ptr<WriterEntry> entry;
+    {
+        std::lock_guard<std::mutex> lock(writersMutex);
+        // Check if we received a valid writer index
+        if (index >= writers.size())
+            return;
+        entry = writers[index];
+    }
 
-    // Check if we received a valid writer index
-    if (index >= writers.size())
-        return;
-
-    writers[index]->flag.store(true);
+    entry->flag.store(true);
     latestFlagMs.store(millis());
 
     g_ptrSystem->GetTaskManager().NotifyJSONWriterThread();
@@ -373,7 +403,13 @@ void IRAM_ATTR JSONWriterTaskEntry(void *)
             notifyWait = pdMS_TO_TICKS(holdUntil - now);
         }
 
-        for (auto &entryPtr : g_ptrSystem->GetJSONWriter().writers)
+        std::vector<std::shared_ptr<JSONWriter::WriterEntry>> writersSnapshot;
+        {
+            auto& jsonWriter = g_ptrSystem->GetJSONWriter();
+            std::lock_guard<std::mutex> lock(jsonWriter.writersMutex);
+            writersSnapshot = jsonWriter.writers;
+        }
+        for (auto &entryPtr : writersSnapshot)
         {
             auto& entry = *entryPtr;
             // Unset flag before we do the actual write. This makes that we don't miss another flag raise if it happens while reading
