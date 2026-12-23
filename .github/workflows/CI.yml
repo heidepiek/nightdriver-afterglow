@@ -20,7 +20,9 @@ on:
       - 'site/**'
       - 'tools/nightdriver_client.py'
       - 'tools/test_*.py'
+      - 'tools/host_test/**'
       - '.github/workflows/python-tests.yml'
+      - '.github/workflows/host-tests.yml'
   pull_request:
     paths-ignore:
       - 'docs/**'
@@ -28,7 +30,9 @@ on:
       - 'site/**'
       - 'tools/nightdriver_client.py'
       - 'tools/test_*.py'
+      - 'tools/host_test/**'
       - '.github/workflows/python-tests.yml'
+      - '.github/workflows/host-tests.yml'
   workflow_dispatch:
     inputs:
       skip_linux:
