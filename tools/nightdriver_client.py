@@ -339,12 +339,14 @@ class ColorClient:
                 hex_rings = (width + 1) // 2
                 hex_num_leds = 3 * hex_rings * (hex_rings - 1) + 1
                 hex_bytes = hex_num_leds * 3
-                probe_needed = (hex_bytes + 4) - len(self.internal_buffer)
-                if probe_needed > 0:
+                probe_target = hex_bytes + 4
+                if len(self.internal_buffer) < probe_target:
                     probe_time = max(0.0, duration_seconds - (time.time() - start_time))
-                    more = self._get_data_from_queue(probe_needed, probe_time)
+                    more = self._get_data_from_queue(probe_target, probe_time)
                     if more:
-                        self.internal_buffer += more
+                        # _get_data_from_queue already consumed internal_buffer into `more`
+                        # and left any extra bytes beyond probe_target in internal_buffer.
+                        self.internal_buffer = more + self.internal_buffer
                 if len(self.internal_buffer) >= hex_bytes + 4 and self.internal_buffer[hex_bytes:hex_bytes + 4] == b'DRLC':
                     self.is_hex_display = True
                     if self.verbose: print(f"capture_frames: Auto-detected hex display ({hex_num_leds} pixels inside {width}x{height} header).")

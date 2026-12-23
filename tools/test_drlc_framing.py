@@ -85,6 +85,40 @@ class TestDRLCFraming(unittest.TestCase):
         self.assertEqual(len(frames), 1)
         self.assertEqual(len(frames[0]["pixels"]), 271)
 
+    def test_fragmented_queue_assembly_hex_auto_detect(self):
+        stream = make_drlc_frame(19, 19, 271, seed=1) + make_drlc_frame(19, 19, 271, seed=2)
+        client = make_client(b"", is_hex_display=None)
+        # Split across DRLC magic (bytes 0..2 / 2..6), dimensions, and RGB payload.
+        cut_points = [2, 6, 15, 200, len(stream) // 2 + 1, len(stream) - 7, len(stream)]
+        prev = 0
+        for cut in cut_points:
+            client.data_queue.put(stream[prev:cut])
+            prev = cut
+        frames = client.capture_frames(duration_seconds=0.5)
+        self.assertTrue(client.is_hex_display)
+        self.assertEqual(len(frames), 2)
+        self.assertEqual(frames[0]["pixels"][0], (1, 3, 7))
+        self.assertEqual(frames[1]["pixels"][0], (2, 6, 14))
+
+    def test_fragmented_queue_assembly_rect_64x64(self):
+        stream = make_drlc_frame(64, 64, 4096, seed=10) + make_drlc_frame(64, 64, 4096, seed=20)
+        client = make_client(b"", is_hex_display=None)
+        # Split inside DRLC magic, width/height, and mid-pixel RGB boundary.
+        chunk_sizes = [1, 2, 3, 5, 11, 500, 1023]
+        pos = 0
+        idx = 0
+        while pos < len(stream):
+            step = chunk_sizes[idx % len(chunk_sizes)]
+            client.data_queue.put(stream[pos:pos + step])
+            pos += step
+            idx += 1
+        frames = client.capture_frames(duration_seconds=0.5)
+        self.assertFalse(client.is_hex_display)
+        self.assertEqual(len(frames), 2)
+        self.assertEqual(len(frames[0]["pixels"]), 4096)
+        self.assertEqual(frames[0]["pixels"][0], (10, 30, 70))
+        self.assertEqual(frames[1]["pixels"][0], (20, 60, 140))
+
 
 class FakeRestClient:
     def __init__(self, effects_response):
