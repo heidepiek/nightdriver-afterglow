@@ -49,9 +49,14 @@ namespace
 
 TaskManager::~TaskManager()
 {
+    _monitorStopping.store(true, std::memory_order_release);
     if (_monitorTimer != nullptr)
     {
         esp_timer_stop(_monitorTimer);
+        // Wait for any in-flight esp_timer callback to exit before deleting the timer
+        // and tearing down TaskManager state.
+        while (_monitorInCallback.load(std::memory_order_acquire))
+            vTaskDelay(1);
         esp_timer_delete(_monitorTimer);
         _monitorTimer = nullptr;
     }
@@ -59,7 +64,11 @@ TaskManager::~TaskManager()
 
 void TaskManager::MonitorTimerCallback(void* arg)
 {
-    static_cast<TaskManager*>(arg)->SampleCPUAndCheckWatchdog();
+    auto* self = static_cast<TaskManager*>(arg);
+    self->_monitorInCallback.store(true, std::memory_order_release);
+    if (!self->_monitorStopping.load(std::memory_order_acquire))
+        self->SampleCPUAndCheckWatchdog();
+    self->_monitorInCallback.store(false, std::memory_order_release);
 }
 
 void TaskManager::SampleCPUAndCheckWatchdog()
@@ -167,10 +176,27 @@ NightDriverTaskManager::EffectTaskParams::EffectTaskParams(EffectTaskFunction fu
     pEffect(pEffect)
 {}
 
+static void CheckTaskCreated(const char* name, BaseType_t rc, TaskHandle_t& handle)
+{
+    if (rc != pdPASS)
+    {
+        debugE("Failed to create task '%s' (rc=%ld)", name, static_cast<long>(rc));
+        handle = nullptr;
+    }
+}
+
 NightDriverTaskManager::~NightDriverTaskManager()
 {
-    for (auto& task : _vEffectTasks)
-        vTaskDelete(task);
+    std::vector<TaskHandle_t> effectTasksSnapshot;
+    {
+        std::lock_guard<std::mutex> lock(_effectTasksMutex);
+        effectTasksSnapshot.swap(_vEffectTasks);
+    }
+    for (const auto& task : effectTasksSnapshot)
+    {
+        if (task != nullptr)
+            vTaskDelete(task);
+    }
 
     DELETE_TASK(_taskDraw);
     DELETE_TASK(_taskScreen);
@@ -203,7 +229,7 @@ void NightDriverTaskManager::StartScreenThread()
 {
     #if USE_SCREEN
         Serial.print( str_sprintf(">> Launching Screen Thread.  Mem: %zu, LargestBlk: %zu, PSRAM Free: %zu/%zu, ", (size_t)ESP.getFreeHeap(), (size_t)ESP.getMaxAllocHeap(), (size_t)ESP.getFreePsram(), (size_t)ESP.getPsramSize()) );
-        xTaskCreatePinnedToCore(ScreenUpdateLoopEntry, "Screen Loop", SCREEN_STACK_SIZE, nullptr, SCREEN_PRIORITY, &_taskScreen, SCREEN_CORE);
+        CheckTaskCreated("Screen Loop", xTaskCreatePinnedToCore(ScreenUpdateLoopEntry, "Screen Loop", SCREEN_STACK_SIZE, nullptr, SCREEN_PRIORITY, &_taskScreen, SCREEN_CORE), _taskScreen);
         CheckHeap();
     #endif
 }
@@ -212,7 +238,7 @@ void NightDriverTaskManager::StartSerialThread()
 {
     #if ENABLE_AUDIOSERIAL
         Serial.print( str_sprintf(">> Launching Serial Thread.  Mem: %zu, LargestBlk: %zu, PSRAM Free: %zu/%zu, ", (size_t)ESP.getFreeHeap(), (size_t)ESP.getMaxAllocHeap(), (size_t)ESP.getFreePsram(), (size_t)ESP.getPsramSize()) );
-        xTaskCreatePinnedToCore(AudioSerialTaskEntry, "Audio Serial Loop", DEFAULT_STACK_SIZE, nullptr, AUDIOSERIAL_PRIORITY, &_taskSerial, AUDIOSERIAL_CORE);
+        CheckTaskCreated("Audio Serial Loop", xTaskCreatePinnedToCore(AudioSerialTaskEntry, "Audio Serial Loop", DEFAULT_STACK_SIZE, nullptr, AUDIOSERIAL_PRIORITY, &_taskSerial, AUDIOSERIAL_CORE), _taskSerial);
         CheckHeap();
     #endif
 }
@@ -221,7 +247,7 @@ void NightDriverTaskManager::StartColorDataThread()
 {
     #if COLORDATA_SERVER_ENABLED
         Serial.print( str_sprintf(">> Launching ColorData Thread.  Mem: %zu, LargestBlk: %zu, PSRAM Free: %zu/%zu, ", (size_t)ESP.getFreeHeap(), (size_t)ESP.getMaxAllocHeap(), (size_t)ESP.getFreePsram(), (size_t)ESP.getPsramSize()) );
-        xTaskCreatePinnedToCore(ColorDataTaskEntry, "ColorData Loop", 4096, nullptr, COLORDATA_PRIORITY, &_taskColorData, COLORDATA_CORE);
+        CheckTaskCreated("ColorData Loop", xTaskCreatePinnedToCore(ColorDataTaskEntry, "ColorData Loop", 4096, nullptr, COLORDATA_PRIORITY, &_taskColorData, COLORDATA_CORE), _taskColorData);
         CheckHeap();
     #endif
 }
@@ -229,7 +255,7 @@ void NightDriverTaskManager::StartColorDataThread()
 void NightDriverTaskManager::StartDrawThread()
 {
     Serial.print( str_sprintf(">> Launching Drawing Thread.  Mem: %zu, LargestBlk: %zu, PSRAM Free: %zu/%zu, ", (size_t)ESP.getFreeHeap(), (size_t)ESP.getMaxAllocHeap(), (size_t)ESP.getFreePsram(), (size_t)ESP.getPsramSize()) );
-    xTaskCreatePinnedToCore(DrawLoopTaskEntry, "Draw Loop", DRAWING_STACK_SIZE, nullptr, DRAWING_PRIORITY, &_taskDraw, DRAWING_CORE);
+    CheckTaskCreated("Draw Loop", xTaskCreatePinnedToCore(DrawLoopTaskEntry, "Draw Loop", DRAWING_STACK_SIZE, nullptr, DRAWING_PRIORITY, &_taskDraw, DRAWING_CORE), _taskDraw);
     CheckHeap();
 }
 
@@ -237,7 +263,7 @@ void NightDriverTaskManager::StartAudioThread()
 {
     #if ENABLE_AUDIO
         Serial.print( str_sprintf(">> Launching Audio Thread.  Mem: %zu, LargestBlk: %zu, PSRAM Free: %zu/%zu, ", (size_t)ESP.getFreeHeap(), (size_t)ESP.getMaxAllocHeap(), (size_t)ESP.getFreePsram(), (size_t)ESP.getPsramSize()) );
-        xTaskCreatePinnedToCore(AudioSamplerTaskEntry, "Audio Sampler Loop", AUDIO_STACK_SIZE, nullptr, AUDIO_PRIORITY, &_taskAudio, AUDIO_CORE);
+        CheckTaskCreated("Audio Sampler Loop", xTaskCreatePinnedToCore(AudioSamplerTaskEntry, "Audio Sampler Loop", AUDIO_STACK_SIZE, nullptr, AUDIO_PRIORITY, &_taskAudio, AUDIO_CORE), _taskAudio);
         CheckHeap();
     #endif
 }
@@ -246,7 +272,7 @@ void NightDriverTaskManager::StartNetworkThread()
 {
     #if ENABLE_WIFI
         Serial.print( str_sprintf(">> Launching Network Thread.  Mem: %zu, LargestBlk: %zu, PSRAM Free: %zu/%zu, ", (size_t)ESP.getFreeHeap(), (size_t)ESP.getMaxAllocHeap(), (size_t)ESP.getFreePsram(), (size_t)ESP.getPsramSize()) );
-        xTaskCreatePinnedToCore(NetworkHandlingLoopEntry, "NetworkHandlingLoop", NET_STACK_SIZE, nullptr, NET_PRIORITY, &_taskNetwork, NET_CORE);
+        CheckTaskCreated("NetworkHandlingLoop", xTaskCreatePinnedToCore(NetworkHandlingLoopEntry, "NetworkHandlingLoop", NET_STACK_SIZE, nullptr, NET_PRIORITY, &_taskNetwork, NET_CORE), _taskNetwork);
         CheckHeap();
     #endif
 }
@@ -255,7 +281,7 @@ void NightDriverTaskManager::StartDebugThread()
 {
     #if ENABLE_WIFI
         Serial.print( str_sprintf(">> Launching Debug Thread.  Mem: %zu, LargestBlk: %zu, PSRAM Free: %zu/%zu, ", (size_t)ESP.getFreeHeap(), (size_t)ESP.getMaxAllocHeap(), (size_t)ESP.getFreePsram(), (size_t)ESP.getPsramSize()) );
-        xTaskCreatePinnedToCore(DebugLoopTaskEntry, "Debug Loop", DEBUG_STACK_SIZE, nullptr, DEBUG_PRIORITY, &_taskDebug, DEBUG_CORE);
+        CheckTaskCreated("Debug Loop", xTaskCreatePinnedToCore(DebugLoopTaskEntry, "Debug Loop", DEBUG_STACK_SIZE, nullptr, DEBUG_PRIORITY, &_taskDebug, DEBUG_CORE), _taskDebug);
         CheckHeap();
     #endif
 }
@@ -264,7 +290,7 @@ void NightDriverTaskManager::StartSocketThread()
 {
     #if INCOMING_WIFI_ENABLED
         Serial.print( str_sprintf(">> Launching Socket Thread.  Mem: %zu, LargestBlk: %zu, PSRAM Free: %zu/%zu, ", (size_t)ESP.getFreeHeap(), (size_t)ESP.getMaxAllocHeap(), (size_t)ESP.getFreePsram(), (size_t)ESP.getPsramSize()) );
-        xTaskCreatePinnedToCore(SocketServerTaskEntry, "Socket Server Loop", SOCKET_STACK_SIZE, nullptr, SOCKET_PRIORITY, &_taskSocket, SOCKET_CORE);
+        CheckTaskCreated("Socket Server Loop", xTaskCreatePinnedToCore(SocketServerTaskEntry, "Socket Server Loop", SOCKET_STACK_SIZE, nullptr, SOCKET_PRIORITY, &_taskSocket, SOCKET_CORE), _taskSocket);
         CheckHeap();
     #endif
 }
@@ -273,7 +299,7 @@ void NightDriverTaskManager::StartRemoteThread()
 {
     #if ENABLE_REMOTE
         Serial.print( str_sprintf(">> Launching Remote Thread.  Mem: %zu, LargestBlk: %zu, PSRAM Free: %zu/%zu, ", (size_t)ESP.getFreeHeap(), (size_t)ESP.getMaxAllocHeap(), (size_t)ESP.getFreePsram(), (size_t)ESP.getPsramSize()) );
-        xTaskCreatePinnedToCore(RemoteLoopEntry, "IR Remote Loop", REMOTE_STACK_SIZE, nullptr, REMOTE_PRIORITY, &_taskRemote, REMOTE_CORE);
+        CheckTaskCreated("IR Remote Loop", xTaskCreatePinnedToCore(RemoteLoopEntry, "IR Remote Loop", REMOTE_STACK_SIZE, nullptr, REMOTE_PRIORITY, &_taskRemote, REMOTE_CORE), _taskRemote);
         CheckHeap();
     #endif
 }
@@ -281,7 +307,7 @@ void NightDriverTaskManager::StartRemoteThread()
 void NightDriverTaskManager::StartJSONWriterThread()
 {
     Serial.print( str_sprintf(">> Launching JSON Writer Thread.  Mem: %zu, LargestBlk: %zu, PSRAM Free: %zu/%zu, ", (size_t)ESP.getFreeHeap(), (size_t)ESP.getMaxAllocHeap(), (size_t)ESP.getFreePsram(), (size_t)ESP.getPsramSize()) );
-    xTaskCreatePinnedToCore(JSONWriterTaskEntry, "JSON Writer Loop", JSON_STACK_SIZE, nullptr, JSONWRITER_PRIORITY, &_taskJSONWriter, JSONWRITER_CORE);
+    CheckTaskCreated("JSON Writer Loop", xTaskCreatePinnedToCore(JSONWriterTaskEntry, "JSON Writer Loop", JSON_STACK_SIZE, nullptr, JSONWRITER_PRIORITY, &_taskJSONWriter, JSONWRITER_CORE), _taskJSONWriter);
     CheckHeap();
 }
 
@@ -346,11 +372,16 @@ TaskHandle_t NightDriverTaskManager::StartEffectThread(EffectTaskFunction functi
 
     Serial.print( str_sprintf(">> Launching %s Effect Thread.  Mem: %zu, LargestBlk: %zu, PSRAM Free: %zu/%zu, ", name, (size_t)ESP.getFreeHeap(), (size_t)ESP.getMaxAllocHeap(), (size_t)ESP.getFreePsram(), (size_t)ESP.getPsramSize()) );
 
-    if (xTaskCreatePinnedToCore(EffectTaskEntry, name, DEFAULT_STACK_SIZE, pTaskParams.get(), priority, &effectTask, core) == pdPASS) {
+    if (xTaskCreatePinnedToCore(EffectTaskEntry, name, DEFAULT_STACK_SIZE, pTaskParams.get(), priority, &effectTask, core) == pdPASS)
+    {
+        // Ownership transferred to the new task immediately on pdPASS.
+        pTaskParams.release();
         std::lock_guard<std::mutex> lock(_effectTasksMutex);
         _vEffectTasks.push_back(effectTask);
-        // Ownership transferred successfully to the thread
-        pTaskParams.release();
+    }
+    else
+    {
+        debugE("Failed to create effect task '%s'", name ? name : "(null)");
     }
 
     CheckHeap();

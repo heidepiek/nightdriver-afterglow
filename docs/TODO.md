@@ -74,14 +74,14 @@ To trigger CodeRabbit on #122–#125 after the 1-review/hour allowance resets, c
 * [x] **`tools/nightdriver_client.py`** *(upstream `PlummersSoftwareLLC/NightDriverStrip#917`)*: Match effects by case-insensitive `name` in `restore_configuration()`, warning on missing/ambiguous matches.
 
 ### D. Higher-Risk Concurrency / Hardware-Specific Items (Needs Specific Hardware or Careful Lock Audit)
-* [ ] **`src/taskmgr.cpp:54-55`**: Join/barrier in-flight `esp_timer` callback in `TaskManager` destructor before tearing down state.
-* [ ] **`src/taskmgr.cpp:232`**: Check FreeRTOS task-creation return codes before declaring startup complete.
-* [ ] **`src/taskmgr.cpp:323`, `:345`**: Guard `_vEffectTasks` against concurrent append/reallocation (partially done in #122) and prune stale self-deleted handles.
-* [ ] **`src/taskmgr.cpp:339`**: Ensure effect worker task has exited before destroying borrowed `LEDStripEffect*`.
+* [x] **`src/taskmgr.cpp:54-55`**: Join/barrier in-flight `esp_timer` callback in `TaskManager` destructor (`_monitorStopping` + `_monitorInCallback` atomics).
+* [x] **`src/taskmgr.cpp:232`**: Check FreeRTOS task-creation return codes via `CheckTaskCreated()` and clear handle on failure.
+* [x] **`src/taskmgr.cpp:323`, `:345`**: Snapshot & swap `_vEffectTasks` under `_effectTasksMutex` in destructor; release `pTaskParams` immediately on `pdPASS` before locking `_effectTasksMutex`.
+* [ ] **`src/taskmgr.cpp:339`** *(deferred — effect-level)*: Ensure effect worker task has exited before destroying borrowed `LEDStripEffect*`.
   * Verify: Build `ws_s3_hub75-64x64`, cycle effects with workers via `./busy` for 2+ loops, check `tasks` and `heap` for leaks/panics.
-* [ ] **`src/effectmanager.cpp:309-332`**: Do not return references to effect state after releasing `_effectsMutex`; guard empty effect list.
+* [x] **`src/effectmanager.cpp:309-332`**: Return `String` by value from `GetCurrentEffectName()` instead of `const String&` after releasing `_effectsMutex`.
 * [ ] **`src/effectmanager.cpp:439-444`**: Audit lock ordering between current-effect-index writer and draw task.
-* [ ] **`src/effectmanager.cpp:1050`**: Honor or remove the unused `skipSave` parameter.
+* [x] **`src/effectmanager.cpp:1050`**: Thread `skipSave` from `NextEffect()` through `_skipSavePending` into `ApplyEffectChange()`.
   * Verify: Switch/add/delete/reorder effects rapidly via web UI + CLI while `./busy` runs.
 * [ ] **`src/soundanalyzer.cpp:547`**: Verify `i2s_channel_read()` timeout units (ms vs ticks; `100 / portTICK_PERIOD_MS` shrinks to `10` if `CONFIG_FREERTOS_HZ == 100`).
 * [ ] **`src/soundanalyzer.cpp:603-604`**: Respect `INPUT_PIN` instead of hardcoding ADC1 channel 0 on analog builds.

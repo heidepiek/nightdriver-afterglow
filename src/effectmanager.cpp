@@ -321,7 +321,7 @@ LEDStripEffect& EffectManager::GetCurrentEffect() const
     return *_vEffects[0];
 }
 
-const String & EffectManager::GetCurrentEffectName() const
+String EffectManager::GetCurrentEffectName() const
 {
     std::lock_guard<std::recursive_mutex> lock(_effectsMutex);
     if (_tempEffect)
@@ -331,11 +331,10 @@ const String & EffectManager::GetCurrentEffectName() const
     if (idx < _vEffects.size())
         return _vEffects[idx]->FriendlyName();
 
-    static const String empty = "";
-    return empty;
+    return String();
 }
 
-void EffectManager::SetCurrentEffectIndex(size_t i)
+void EffectManager::SetCurrentEffectIndex(size_t i, bool skipSave)
 {
     if (i >= EffectCount())
     {
@@ -343,6 +342,7 @@ void EffectManager::SetCurrentEffectIndex(size_t i)
         return;
     }
 
+    _skipSavePending.store(skipSave, std::memory_order_release);
     _requestedEffectIndex.store(static_cast<int64_t>(i), std::memory_order_release);
 }
 
@@ -351,11 +351,12 @@ void EffectManager::ProcessPendingEffectChange()
     int64_t requested = _requestedEffectIndex.exchange(-1, std::memory_order_acq_rel);
     if (requested >= 0)
     {
-        ApplyEffectChange(static_cast<size_t>(requested));
+        const bool skipSave = _skipSavePending.exchange(false, std::memory_order_acq_rel);
+        ApplyEffectChange(static_cast<size_t>(requested), skipSave);
     }
 }
 
-void EffectManager::ApplyEffectChange(size_t i)
+void EffectManager::ApplyEffectChange(size_t i, bool skipSave)
 {
     std::lock_guard<std::recursive_mutex> lock(_effectsMutex);
     if (i >= _vEffects.size())
@@ -367,7 +368,8 @@ void EffectManager::ApplyEffectChange(size_t i)
     _effectStartTime = millis();
 
     StartEffect();
-    SaveCurrentEffectIndex();
+    if (!skipSave)
+        SaveCurrentEffectIndex();
 
     INFORM_EVENT_LISTENERS(_effectEventListeners, IEffectEventListener::OnCurrentEffectChanged, i);
 }
@@ -1069,7 +1071,7 @@ void EffectManager::NextEffect(bool skipSave)
         nextIndex = (nextIndex + 1) % count;
     } while (enabled && false == _bPlayAll && false == IsEffectEnabled(nextIndex));
 
-    SetCurrentEffectIndex(nextIndex);
+    SetCurrentEffectIndex(nextIndex, skipSave);
 }
 
 // Go back to the previous effect and abort the current one.
