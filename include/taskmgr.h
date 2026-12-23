@@ -75,6 +75,8 @@ protected:
     static constexpr uint64_t kMonitorIntervalUs = 1000000ULL;
 
     esp_timer_handle_t _monitorTimer = nullptr;
+    std::atomic<bool> _monitorStopping{false};
+    std::atomic<bool> _monitorInCallback{false};
     configRUN_TIME_COUNTER_TYPE _prevTotal = 0;
     configRUN_TIME_COUNTER_TYPE _prevIdle0 = 0;
     std::atomic<float> _cpuUsage0{0.0f};
