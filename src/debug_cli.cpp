@@ -1744,6 +1744,8 @@ void ProcessCLIByte(char c, std::shared_ptr<ConsoleSession> session)
         if (session->LineOverflow())
         {
             session->WriteLine("Error: command line too long (max 256 chars)");
+            session->WriteRaw("> ");
+            session->Flush();
             session->SetLineOverflow(false);
         }
         else

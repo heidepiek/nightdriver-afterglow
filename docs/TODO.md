@@ -61,7 +61,7 @@ To trigger CodeRabbit on #122–#125 after the 1-review/hour allowance resets, c
   * `:838` `SpiralStream`: edge bounds on non-square / small panels.
   * `:1369` `MoveInwardX`: edge bounds.
   * `:1058`, `:1248-1249`, `:1393`, `:1402`: preserve source pixels during overlapping / wrapped / negative-displacement copies.
-  * Verify: Instantiate and step affected patterns in host ASan/UBSan harness at `64x64`, `64x32`, `32x32`, `16x16`, `19x19` hex, and `37x23` (prime).
+  * Verify: Instantiate and step affected patterns in host ASan/UBSan harness at `64x64`, `64x32`, `32x32`, `16x16`, `19x19` hex, and `37x23` (prime); also assert expected pixel values (not just sanitizer cleanliness) for overlapping, wrapped, and negative-displacement copies.
 
 ### C. Low-Risk Quick Wins (Fresh Session, Build + `./busy`)
 * [ ] **`src/debug_cli.cpp:1645`**: Do not append a trailing space after an incomplete common prefix in tab completion.

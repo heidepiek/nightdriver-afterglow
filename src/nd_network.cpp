@@ -854,12 +854,12 @@ namespace nd_network
             if (hadPrevSsid)
                 safe_nvs_set_str(nvsRWHandle, ssidKey.c_str(), prevSsid);
             else
-                nvs_erase_key(nvsRWHandle, ssidKey.c_str());
+                safe_nvs_erase_key(nvsRWHandle, ssidKey.c_str());
 
             if (hadPrevPass)
                 safe_nvs_set_str(nvsRWHandle, passKey.c_str(), prevPass);
             else
-                nvs_erase_key(nvsRWHandle, passKey.c_str());
+                safe_nvs_erase_key(nvsRWHandle, passKey.c_str());
 
             safe_nvs_commit(nvsRWHandle);
         }
