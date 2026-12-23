@@ -119,6 +119,34 @@ class TestDRLCFraming(unittest.TestCase):
         self.assertEqual(frames[0]["pixels"][0], (10, 30, 70))
         self.assertEqual(frames[1]["pixels"][0], (20, 60, 140))
 
+    def test_read_latest_frame_drops_backlog_and_preserves_partial(self):
+        f1 = make_drlc_frame(4, 4, 16, seed=1)
+        f2 = make_drlc_frame(4, 4, 16, seed=2)
+        f3 = make_drlc_frame(4, 4, 16, seed=3)
+        # First two frames complete, third frame cut mid-payload.
+        split = 20
+        client = make_client(f1 + f2 + f3[:split], is_hex_display=False)
+
+        latest = client.read_latest_frame(timeout_seconds=0.05)
+        self.assertIsNotNone(latest)
+        self.assertEqual(latest["pixels"][0], (2, 6, 14))
+
+        # Feed the rest of frame 3; it should assemble cleanly with the preserved prefix.
+        client.data_queue.put(f3[split:])
+        next_latest = client.read_latest_frame(timeout_seconds=0.05)
+        self.assertIsNotNone(next_latest)
+        self.assertEqual(next_latest["pixels"][0], (3, 9, 21))
+
+    def test_read_latest_frame_fragmented_across_header(self):
+        f1 = make_drlc_frame(8, 8, 64, seed=7)
+        client = make_client(b"", is_hex_display=False)
+        for chunk in (f1[:2], f1[2:6], f1[6:15], f1[15:]):
+            client.data_queue.put(chunk)
+        latest = client.read_latest_frame(timeout_seconds=0.2)
+        self.assertIsNotNone(latest)
+        self.assertEqual(len(latest["pixels"]), 64)
+        self.assertEqual(latest["pixels"][0], (7, 21, 49))
+
 
 class FakeRestClient:
     def __init__(self, effects_response):
