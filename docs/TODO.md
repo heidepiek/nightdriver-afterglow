@@ -25,7 +25,7 @@
   * Shim only the minimal FastLED surface (`CRGB`/`CHSV`, `lib8tion` math/noise, `ColorFromPalette`, `blur2d`), a `GFXBase` backed by `std::vector<CRGB>` (ASan red-zones catch `leds[-1]` / OOB writes automatically without `mmap` guard pages), and deterministic `millis()` + existing `simbeat`/fake audio stubs.
   * Instantiate every matrix/hex effect at real geometries (`64x64`, `64x32`, `32x32`, `16x16`, `19x19` hex / 271 px) **plus** an obnoxious prime size (e.g. `37x23`) to expose hardcoded `64`/`32` assumptions, and step `Draw()` for ~60 frames to catch wraparounds, `uint8_t` underflows, div-by-zero, shift UB, and uninitialized ctor members.
   * Optional follow-on: wire the same host framebuffer to a simple window (Qt/SDL/pygame or `nightdriver_client.py` `DRLC` stream) for fast desktop effect debugging without flashing hardware.
-* [ ] **Python Capture Protocol Regression Tests (`tools/test_nightdriver_client.py`)**: Formalize the inline `DRLC` framing test into stdlib `unittest` covering `19x19` hex (271 px) auto-detection, `19x19` rect (361 px), `271x1` strip with explicit `--hex-layout none`, and `64x64` matrix alignment across consecutive frames.
+* [x] **Python Capture Protocol Regression Tests (`tools/test_drlc_framing.py`)**: Formalized `DRLC` framing tests (`19x19` hex/rect auto-detect, `271x1` strip with explicit non-hex, `64x64` multi-frame alignment, garbage resync, explicit hex flag) plus `#917` name-based `restore_configuration()` tests in stdlib `unittest`. (Named separately from upstream's `test_nightdriver_client.py` to avoid collision.)
 
 ## 6. CodeRabbit Audit Follow-Ups (Preserved Hot from 2026-12-22)
 
@@ -48,7 +48,7 @@ To trigger CodeRabbit on #122–#125 after the 1-review/hour allowance resets, c
 ### A2. From PR #122–#124 CodeRabbit CLI Reviews (2026-12-22)
 * [x] **`src/jsonserializer.cpp:184`** *(PR #122, major — great catch)*: `RemoveJSONFile()` now also removes `.bak` even when the primary is absent so an explicit reset cannot be undone on reboot.
 * [x] **`src/debug_cli.cpp:1725-1726`** *(PR #122, minor)*: Overlong lines (>256 chars) now latch `ConsoleSession::LineOverflow()`, report an error on CR, clear the buffer, and skip `RunCommand()`.
-* [ ] **`src/taskmgr.cpp:325`** *(PR #122, major question)*: Destructor deletes effect/debug tasks (`:170-184`); verify they cannot be deleted while holding `_effectTasksMutex` (fold into Section 6D teardown item).
+* [x] **`src/taskmgr.cpp:325`** *(PR #122, major question)*: Done in PR #129 — `~NightDriverTaskManager()` snapshots & swaps `_vEffectTasks` under `_effectTasksMutex` before calling `vTaskDelete()`.
 * [x] **`src/nd_network.cpp:1082`** *(PR #123, major question)*: Clamped tick count after conversion (`std::max<TickType_t>(1, pdMS_TO_TICKS(nextEventMs))`) so 100 Hz tick configs cannot truncate to `0`.
 * [x] **`src/nd_network.cpp:1077`** *(PR #123, minor)*: Recomputed remaining reader waits from a fresh `millis()` timestamp after all callbacks finish.
 * [x] **`src/webserver.cpp:682`** *(PR #123, minor)*: `WriteWiFiConfig()` now snapshots and rolls back the previous SSID/password pair on write or commit failure.
