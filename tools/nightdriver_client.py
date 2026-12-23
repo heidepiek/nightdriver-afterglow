@@ -196,6 +196,7 @@ class ColorClient:
         self.frames_captured = 0
         self.frames_in_error = 0
         self.internal_buffer = b'' # Internal buffer for partial frames
+        self._reader_stopped = False
 
 
     def __enter__(self):
@@ -465,6 +466,7 @@ class ColorClient:
             except queue.Empty:
                 break
             if chunk is None:
+                self._reader_stopped = True
                 break
             buf.extend(chunk)
         self.internal_buffer = buf
@@ -501,8 +503,9 @@ class ColorClient:
                     break
 
                 width, height = struct.unpack('<II', buf[idx + 4:idx + 12])
-                # Guard against accidental "DRLC" byte sequences inside raw RGB payloads.
-                if width == 0 or height == 0 or width > 1024 or height > 1024:
+                # Guard against accidental "DRLC" byte sequences inside raw RGB payloads
+                # while still permitting long 1D strips (e.g. 1200x1 or 5000x1).
+                if width == 0 or height == 0 or width * height > 262144:
                     pos = idx + 1
                     continue
                 if self.is_hex_display:
@@ -530,6 +533,9 @@ class ColorClient:
                 self.frames_captured += 1
                 return {'width': width, 'height': height, 'pixels': pixels}
 
+            if self._reader_stopped:
+                return None
+
             remaining = deadline - time.time()
             if remaining <= 0:
                 return None
@@ -539,6 +545,7 @@ class ColorClient:
             except queue.Empty:
                 continue
             if chunk is None:
+                self._reader_stopped = True
                 return None
             self.internal_buffer.extend(chunk)
 
