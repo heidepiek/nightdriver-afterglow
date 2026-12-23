@@ -1034,12 +1034,23 @@ def restore_configuration(client, input_filename):
     if 'effects' in config:
         print("Restoring effects...")
         live_effects_resp = client.get_effects()
-        live_effects = live_effects_resp.get('Effects', []) if isinstance(live_effects_resp, dict) else []
+        if not isinstance(live_effects_resp, dict) or 'Effects' not in live_effects_resp:
+            print("Error: failed to fetch live effect list from device; restore incomplete.")
+            sys.exit(1)
+
+        live_effects = live_effects_resp['Effects']
         live_by_name = {}
         for idx, live_effect in enumerate(live_effects):
             name = live_effect.get('name') if isinstance(live_effect, dict) else None
             if name:
                 live_by_name.setdefault(name.strip().lower(), []).append(idx)
+
+        backup_name_counts = {}
+        for effect_config in config['effects']:
+            backup_name = effect_config.get('name')
+            if backup_name:
+                key = backup_name.strip().lower()
+                backup_name_counts[key] = backup_name_counts.get(key, 0) + 1
 
         for i, effect_config in enumerate(config['effects']):
             if 'settings' not in effect_config:
@@ -1048,7 +1059,11 @@ def restore_configuration(client, input_filename):
             if not backup_name:
                 print(f"  Skipping effect {i}: backup entry has no 'name' field")
                 continue
-            matches = live_by_name.get(backup_name.strip().lower(), [])
+            key = backup_name.strip().lower()
+            if backup_name_counts.get(key, 0) > 1:
+                print(f"  Warning: skipping effect '{backup_name}' (duplicate name in backup)")
+                continue
+            matches = live_by_name.get(key, [])
             if len(matches) == 1:
                 target_idx = matches[0]
                 print(f"  Restoring settings for effect '{backup_name}' (index {target_idx})...")

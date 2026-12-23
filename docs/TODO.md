@@ -69,8 +69,8 @@ To trigger CodeRabbit on #122–#125 after the 1-review/hour allowance resets, c
 * [x] **`src/deviceconfig.cpp:217`**: Synchronize `String` setters (`SetAndSave`, `SetTimeZone`) and `SerializeToJSON()` snapshots under `_mutex`.
 * [x] **`src/deviceconfig.cpp:319`**: Thread `skipWrite` through `SetStripsFromJSON()` and `SetStrips()` when loading strips from JSON.
 * [ ] **`src/deviceconfig.cpp:686`** *(deferred)*: Use verified HTTPS (CA bundle / cert validation) for API-key validation — currently no CA bundle exists in the repo, and `PatternWeather.h` also uses `http://`.
-* [x] **`src/webserver.cpp:513-517`**: Reconfigure server cleanly (with `Stop()` + `_server.reset()`) when operating mode changes (AP ↔ STA).
-* [x] **`src/webserver.cpp:522`**: Return `bool` from `SetupCaptivePortalMode()` and clear `_isInitialized` on failure so portal setup stays retryable.
+* [ ] **`src/webserver.cpp:513-517`** *(deferred — real trap found)*: Reconfiguring server routes on AP ↔ STA mode change cannot call `_server.reset()` because `ESPAsyncWebServer` stores handlers in `std::unique_ptr` while `WebSocketServer` registers embedded `_colorDataSocket`/`_effectChangeSocket` members by address (and in-flight requests can retain deleted handlers).
+* [x] **`src/webserver.cpp:522`**: Return `bool` from `SetupCaptivePortalMode()`, set `_captivePortalActive = true` on success, and clear `_isInitialized` on failure so portal setup stays retryable.
 * [x] **`tools/nightdriver_client.py`** *(upstream `PlummersSoftwareLLC/NightDriverStrip#917`)*: Match effects by case-insensitive `name` in `restore_configuration()`, warning on missing/ambiguous matches.
 
 ### D. Higher-Risk Concurrency / Hardware-Specific Items (Needs Specific Hardware or Careful Lock Audit)

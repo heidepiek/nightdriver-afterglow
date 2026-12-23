@@ -512,15 +512,16 @@ void CWebServer::begin(bool captivePortalMode)
 
     if (_isInitialized.load())
     {
-        if (_captivePortalActive.load() == captivePortalMode)
+        if (_captivePortalActive.load() != captivePortalMode)
         {
-            _server.begin(); // Ensure the server is listening even if already configured
-            debugI("CWebServer::begin() - Server already initialized, ensuring listen.");
-            return;
+            // Do NOT call _server.reset() here: ESPAsyncWebServer stores handlers in
+            // std::unique_ptr, while WebSocketServer registers embedded members by address.
+            debugW("CWebServer::begin() - Operating mode change (%d -> %d) requires handler re-registration; keeping existing routes.",
+                   static_cast<int>(_captivePortalActive.load()), static_cast<int>(captivePortalMode));
         }
-        debugI("CWebServer::begin() - Operating mode changed, reconfiguring server.");
-        Stop();
-        _server.reset();
+        _server.begin(); // Ensure the server is listening even if already configured
+        debugI("CWebServer::begin() - Server already initialized, ensuring listen.");
+        return;
     }
 
     if (!_isInitialized.exchange(true))
@@ -626,6 +627,7 @@ bool CWebServer::SetupCaptivePortalMode()
     debugW("DNS server started.");
 
     RegisterCaptivePortalHandlers();
+    SetCaptivePortalActive(true);
     return true;
 }
 
