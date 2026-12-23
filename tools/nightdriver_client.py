@@ -1033,12 +1033,30 @@ def restore_configuration(client, input_filename):
 
     if 'effects' in config:
         print("Restoring effects...")
-        # This is a simplified restore. A more robust implementation might need to handle
-        # deleting, adding, and reordering effects to match the backup perfectly.
+        live_effects_resp = client.get_effects()
+        live_effects = live_effects_resp.get('Effects', []) if isinstance(live_effects_resp, dict) else []
+        live_by_name = {}
+        for idx, live_effect in enumerate(live_effects):
+            name = live_effect.get('name') if isinstance(live_effect, dict) else None
+            if name:
+                live_by_name.setdefault(name.strip().lower(), []).append(idx)
+
         for i, effect_config in enumerate(config['effects']):
-            if 'settings' in effect_config:
-                print(f"  Restoring settings for effect {i}...")
-                client.set_effect_settings(i, effect_config['settings'])
+            if 'settings' not in effect_config:
+                continue
+            backup_name = effect_config.get('name')
+            if not backup_name:
+                print(f"  Skipping effect {i}: backup entry has no 'name' field")
+                continue
+            matches = live_by_name.get(backup_name.strip().lower(), [])
+            if len(matches) == 1:
+                target_idx = matches[0]
+                print(f"  Restoring settings for effect '{backup_name}' (index {target_idx})...")
+                client.set_effect_settings(target_idx, effect_config['settings'])
+            elif len(matches) > 1:
+                print(f"  Warning: skipping effect '{backup_name}' (ambiguous match at indices {matches})")
+            else:
+                print(f"  Warning: skipping effect '{backup_name}' (not found on device)")
 
     print("Restore complete.")
 

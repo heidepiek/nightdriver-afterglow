@@ -64,16 +64,14 @@ To trigger CodeRabbit on #122–#125 after the 1-review/hour allowance resets, c
   * Verify: Instantiate and step affected patterns in host ASan/UBSan harness at `64x64`, `64x32`, `32x32`, `16x16`, `19x19` hex, and `37x23` (prime); also assert expected pixel values (not just sanitizer cleanliness) for overlapping, wrapped, and negative-displacement copies.
 
 ### C. Low-Risk Quick Wins (Fresh Session, Build + `./busy`)
-* [ ] **`src/debug_cli.cpp:1645`**: Do not append a trailing space after an incomplete common prefix in tab completion.
-  * Verify: Serial/telnet tab-complete on ambiguous prefixes (e.g., `dump ` / `s`).
-* [ ] **`src/jsonserializer.cpp:380-381`**: Re-flag writer when its save callback returns failure so failed save requests are not dropped.
-  * Verify: Code inspection + normal save/load round-trip (`effects.cfg` / `device.cfg`).
-* [ ] **`src/deviceconfig.cpp:217`**: Synchronize `String` setters (`hostname`, etc.) with deferred serialization under `_mutex`.
-* [ ] **`src/deviceconfig.cpp:319`**: Honor `skipWrite` when loading strips from JSON.
-* [ ] **`src/deviceconfig.cpp:686`**: Use verified HTTPS (CA bundle / cert validation) for API-key validation instead of unverified TLS.
-* [ ] **`src/webserver.cpp:513-517`**: Reconfigure server cleanly when operating mode changes (AP ↔ STA).
-* [ ] **`src/webserver.cpp:522`**: Leave failed captive-portal setup retryable instead of latching failure.
-* [ ] **`tools/nightdriver_client.py`** *(upstream `PlummersSoftwareLLC/NightDriverStrip#917`)*: Fix positional-index `restore_configuration()` when effect indices shift.
+* [x] **`src/debug_cli.cpp:1645`**: Do not append a trailing space after an incomplete common prefix in tab completion (`TabCompletion{suffix, exact}`).
+* [ ] **`src/jsonserializer.cpp:380-381`** *(deferred)*: Re-flag writer when its save callback returns failure (requires changing `RegisterWriter()` signature from `void()` to `bool()` across `DeviceConfig` and `EffectManager`).
+* [x] **`src/deviceconfig.cpp:217`**: Synchronize `String` setters (`SetAndSave`, `SetTimeZone`) and `SerializeToJSON()` snapshots under `_mutex`.
+* [x] **`src/deviceconfig.cpp:319`**: Thread `skipWrite` through `SetStripsFromJSON()` and `SetStrips()` when loading strips from JSON.
+* [ ] **`src/deviceconfig.cpp:686`** *(deferred)*: Use verified HTTPS (CA bundle / cert validation) for API-key validation — currently no CA bundle exists in the repo, and `PatternWeather.h` also uses `http://`.
+* [x] **`src/webserver.cpp:513-517`**: Reconfigure server cleanly (with `Stop()` + `_server.reset()`) when operating mode changes (AP ↔ STA).
+* [x] **`src/webserver.cpp:522`**: Return `bool` from `SetupCaptivePortalMode()` and clear `_isInitialized` on failure so portal setup stays retryable.
+* [x] **`tools/nightdriver_client.py`** *(upstream `PlummersSoftwareLLC/NightDriverStrip#917`)*: Match effects by case-insensitive `name` in `restore_configuration()`, warning on missing/ambiguous matches.
 
 ### D. Higher-Risk Concurrency / Hardware-Specific Items (Needs Specific Hardware or Careful Lock Audit)
 * [ ] **`src/taskmgr.cpp:54-55`**: Join/barrier in-flight `esp_timer` callback in `TaskManager` destructor before tearing down state.

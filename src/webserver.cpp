@@ -510,20 +510,33 @@ void CWebServer::begin(bool captivePortalMode)
 {
     debugI("CWebServer::begin() - _isInitialized: %d, captivePortalMode: %d", _isInitialized.load(), captivePortalMode);
 
-    if (_isInitialized.exchange(true))
+    if (_isInitialized.load())
     {
-        _server.begin(); // Ensure the server is listening even if already configured
-        debugI("CWebServer::begin() - Server already initialized, ensuring listen.");
-        return;
+        if (_captivePortalActive.load() == captivePortalMode)
+        {
+            _server.begin(); // Ensure the server is listening even if already configured
+            debugI("CWebServer::begin() - Server already initialized, ensuring listen.");
+            return;
+        }
+        debugI("CWebServer::begin() - Operating mode changed, reconfiguring server.");
+        Stop();
+        _server.reset();
     }
 
-    if (captivePortalMode)
+    if (!_isInitialized.exchange(true))
     {
-        SetupCaptivePortalMode();
-    }
-    else
-    {
-        SetupStationMode();
+        if (captivePortalMode)
+        {
+            if (!SetupCaptivePortalMode())
+            {
+                _isInitialized = false;
+                return;
+            }
+        }
+        else
+        {
+            SetupStationMode();
+        }
     }
 
     _server.begin();
@@ -547,7 +560,7 @@ void CWebServer::Stop()
 }
 
 #if ENABLE_WIFI
-void CWebServer::SetupCaptivePortalMode()
+bool CWebServer::SetupCaptivePortalMode()
 {
     debugW("Starting Captive Portal AP setup.");
 
@@ -559,7 +572,7 @@ void CWebServer::SetupCaptivePortalMode()
     {
         debugE("Failed to robustly set WiFi mode to WIFI_AP for Captive Portal setup.");
         SetCaptivePortalActive(false);
-        return;
+        return false;
     }
 
     String mac = get_mac_address();
@@ -573,7 +586,7 @@ void CWebServer::SetupCaptivePortalMode()
     {
         debugE("Failed to start softAP (returned false)");
         SetCaptivePortalActive(false);
-        return;
+        return false;
     }
     debugW("softAP() call succeeded.");
     delay(200); // Small delay for AP to stabilize
@@ -613,6 +626,7 @@ void CWebServer::SetupCaptivePortalMode()
     debugW("DNS server started.");
 
     RegisterCaptivePortalHandlers();
+    return true;
 }
 
 void CWebServer::RegisterCaptivePortalHandlers()

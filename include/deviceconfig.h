@@ -195,10 +195,13 @@ class DeviceConfig : public IJSONSerializable
     template <typename T>
     void SetAndSave(T& target, const T& source)
     {
-        if (target == source)
-            return;
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            if (target == source)
+                return;
 
-        target = source;
+            target = source;
+        }
 
         SaveToJSON();
     }
@@ -329,11 +332,11 @@ class DeviceConfig : public IJSONSerializable
     void SetTapDetection(bool newTapDetection);
 
     const std::vector<StripConfig>& GetStrips() const { return strips; }
-    void SetStrips(const std::vector<StripConfig>& newStrips);
+    void SetStrips(const std::vector<StripConfig>& newStrips, bool skipWrite = false);
     bool SetStrip(size_t index, const StripConfig& config);
     bool AddStrip(const StripConfig& config);
     bool RemoveStrip(size_t index);
-    bool SetStripsFromJSON(const JsonArrayConst& array);
+    bool SetStripsFromJSON(const JsonArrayConst& array, bool skipWrite = false);
     bool SetStripsFromJSON(const char* jsonString);
     bool FlushToDisk();
     void InitializeDefaultStrips();

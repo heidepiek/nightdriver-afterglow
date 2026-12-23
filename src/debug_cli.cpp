@@ -319,10 +319,16 @@ void RunCommand(std::string_view cmd_line, std::shared_ptr<ConsoleSession> sessi
 // print a space that's not in the command until newline is found. It will
 // not complete arguments, e.g. not 'reboot n<tab>' would not complete the
 // 'now' if that happened to be an option.
-std::string_view TabComplete(std::string_view partial, std::string_view full_line)
+struct TabCompletion
+{
+    std::string_view suffix;
+    bool exact = false;
+};
+
+TabCompletion TabComplete(std::string_view partial, std::string_view full_line)
 {
     if (partial.empty())
-        return "";
+        return {};
 
     // If we're completing the first token (the command)
     if (partial.data() == full_line.data())
@@ -356,7 +362,7 @@ std::string_view TabComplete(std::string_view partial, std::string_view full_lin
         }
 
         if (matches > 0 && common_len > partial.length())
-            return match.substr(partial.length(), common_len - partial.length());
+            return { match.substr(partial.length(), common_len - partial.length()), matches == 1 };
     }
     // If we're completing an argument for 'effect'
     else if (full_line.starts_with("effect"))
@@ -390,10 +396,10 @@ std::string_view TabComplete(std::string_view partial, std::string_view full_lin
         }
 
         if (matches > 0 && common_len > partial.length())
-            return firstMatch.substr(partial.length(), common_len - partial.length());
+            return { firstMatch.substr(partial.length(), common_len - partial.length()), matches == 1 };
     }
 
-    return "";
+    return {};
 }
 
 
@@ -1717,13 +1723,16 @@ void ProcessCLIByte(char c, std::shared_ptr<ConsoleSession> session)
         std::string_view partial(cmd);
         if (size_t lastSpace = partial.rfind(' '); lastSpace != std::string_view::npos)
             partial.remove_prefix(lastSpace + 1);
-        std::string_view suffix = TabComplete(partial, cmd);
-        if (!suffix.empty())
+        TabCompletion completion = TabComplete(partial, cmd);
+        if (!completion.suffix.empty())
         {
-            cmd += suffix;
-            cmd += " ";
-            session->WriteRaw(suffix);
-            session->WriteRaw(" ");
+            cmd += completion.suffix;
+            session->WriteRaw(completion.suffix);
+            if (completion.exact)
+            {
+                cmd += " ";
+                session->WriteRaw(" ");
+            }
         }
         break;
     }
