@@ -196,6 +196,7 @@ class ColorClient:
         self.frames_captured = 0
         self.frames_in_error = 0
         self.internal_buffer = b'' # Internal buffer for partial frames
+        self._reader_stopped = False
 
 
     def __enter__(self):
@@ -455,6 +456,98 @@ class ColorClient:
 
         if self.verbose: print(f"capture_frames: Exiting. Total frames captured: {self.frames_captured}, Total frames in error: {self.frames_in_error}")
         return frames
+
+    def _drain_queue_nonblocking(self):
+        """Move all immediately available chunks from data_queue into internal_buffer."""
+        buf = bytearray(self.internal_buffer) if not isinstance(self.internal_buffer, bytearray) else self.internal_buffer
+        while True:
+            try:
+                chunk = self.data_queue.get_nowait()
+            except queue.Empty:
+                break
+            if chunk is None:
+                self._reader_stopped = True
+                break
+            buf.extend(chunk)
+        self.internal_buffer = buf
+
+    def read_latest_frame(self, timeout_seconds=0.05):
+        """
+        Drain any backlog and return only the newest complete DRLC frame without
+        decoding discarded frames. Preserves trailing partial-frame bytes for the
+        next call. Does not affect capture_frames() / offline GIF captures.
+        """
+        if not isinstance(self.internal_buffer, bytearray):
+            self.internal_buffer = bytearray(self.internal_buffer)
+
+        deadline = time.time() + timeout_seconds
+        latest = None
+
+        while True:
+            self._drain_queue_nonblocking()
+            buf = self.internal_buffer
+            pos = 0
+            header_bytes = b'DRLC'
+
+            while True:
+                idx = buf.find(header_bytes, pos)
+                if idx == -1:
+                    # Keep up to 3 trailing bytes in case a DRLC header is split across chunks.
+                    keep_from = max(pos, len(buf) - 3)
+                    del buf[:keep_from]
+                    break
+
+                if len(buf) - idx < 12:
+                    # Partial header; wait for more bytes on next pass.
+                    del buf[:idx]
+                    break
+
+                width, height = struct.unpack('<II', buf[idx + 4:idx + 12])
+                # Guard against accidental "DRLC" byte sequences inside raw RGB payloads
+                # while still permitting long 1D strips (e.g. 1200x1 or 5000x1).
+                if width == 0 or height == 0 or width * height > 262144:
+                    pos = idx + 1
+                    continue
+                if self.is_hex_display:
+                    hex_rings = (width + 1) // 2
+                    num_leds = 3 * hex_rings * (hex_rings - 1) + 1
+                else:
+                    num_leds = width * height
+                pixel_data_size = num_leds * 3
+                frame_end = idx + 12 + pixel_data_size
+
+                if len(buf) < frame_end:
+                    # Partial payload; retain from this frame's header for the next read.
+                    del buf[:idx]
+                    break
+
+                latest = (width, height, bytes(buf[idx + 12:frame_end]), num_leds)
+                pos = frame_end
+
+            if latest is not None:
+                width, height, payload, num_leds = latest
+                pixels = [
+                    (payload[i * 3], payload[i * 3 + 1], payload[i * 3 + 2])
+                    for i in range(num_leds)
+                ]
+                self.frames_captured += 1
+                return {'width': width, 'height': height, 'pixels': pixels}
+
+            if self._reader_stopped:
+                return None
+
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                return None
+
+            try:
+                chunk = self.data_queue.get(timeout=min(remaining, 0.02))
+            except queue.Empty:
+                continue
+            if chunk is None:
+                self._reader_stopped = True
+                return None
+            self.internal_buffer.extend(chunk)
 
 
 def frame_to_image(frame, scale, is_hex_display, layout, mapping):
@@ -905,10 +998,10 @@ def live_view(host, layout="auto", verbose=False, gain=1.0, scale=None, mapping=
                 if event.type == pygame.QUIT:
                     running = False
 
-            latest_frames = client.capture_frames(duration_seconds=0.1)
+            new_frame = client.read_latest_frame(timeout_seconds=0.05)
 
-            if latest_frames:
-                frame = latest_frames[-1]
+            if new_frame is not None:
+                frame = new_frame
             elif 'frame' not in locals() or not frame:
                 # No frames received yet, just pump events and wait
                 clock.tick(60)
