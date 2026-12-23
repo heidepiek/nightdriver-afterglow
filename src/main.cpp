@@ -711,11 +711,14 @@ void loop()
     while(true)
     {
         g_Values.LastLoopHeartbeat.store(millis(), std::memory_order_relaxed);
-        // Feed any direct serial bytes to the console manager (if not handled by Improv)
+        #if !ENABLE_WIFI
+        // When networking is enabled, Debug Loop (priority 2) drains USB serial RX so heavy effects
+        // cannot starve loopTask (priority 1). Keep polling here for no-net builds.
         while (Serial.available())
         {
-            ConsoleManager::Instance().FeedSerialByte((char)Serial.read());
+            ConsoleManager::Instance().FeedSerialByte(static_cast<char>(Serial.read()));
         }
+        #endif
 
         SystemHardwareHub::Instance().Tick();
 
