@@ -679,13 +679,11 @@ void CWebServer::HandleWifiSave(AsyncWebServerRequest *request)
         // Don't log PII:  debugI("Captive portal received new WiFi credentials for SSID: %s", ssid.c_str());
 
         g_Analyzer.Pause();
-        // Clear old credentials to make space
-        ClearWiFiConfig(WifiCredSource::CompileTimeCreds);
-        ClearWiFiConfig(WifiCredSource::ImprovCreds);
-        ClearWiFiConfig(WifiCredSource::CaptivePortal);
-
+        // Write the new credentials first so a failed write cannot wipe existing ones.
         if (WriteWiFiConfig(WifiCredSource::CaptivePortal, ssid, password))
         {
+            ClearWiFiConfig(WifiCredSource::CompileTimeCreds);
+            ClearWiFiConfig(WifiCredSource::ImprovCreds);
             String hostname = g_ptrSystem->GetDeviceConfig().GetHostname();
             if (hostname.isEmpty())
             {

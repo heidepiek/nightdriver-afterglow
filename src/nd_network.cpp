@@ -648,8 +648,9 @@ namespace nd_network
 
     void RequestSystemReboot(uint32_t inMs)
     {
-        g_bRebootRequested = true;
         g_ulRebootAtMillis = millis() + inMs;
+        std::atomic_thread_fence(std::memory_order_release);
+        g_bRebootRequested = true;
     }
 
     bool IsRebootRequested()
@@ -794,7 +795,7 @@ namespace nd_network
     // directly.  Limited to 63 characters in both cases, which is the WPA2 ssid limit.
     bool ReadWiFiConfig(WifiCredSource source, String &WiFi_ssid, String &WiFi_password)
     {
-        char szBuffer[64];
+        char szBuffer[65];
         nvs_handle_t nvsROHandle;
         if (nvs_open("storage", NVS_READONLY, &nvsROHandle) != ESP_OK) return false;
 
@@ -827,6 +828,9 @@ namespace nd_network
     // pairs than you could read, but they wouldn't work on WiFi anyway.
     bool WriteWiFiConfig(WifiCredSource source, const String &WiFi_ssid, const String &WiFi_password)
     {
+        if (WiFi_ssid.length() > 32 || WiFi_password.length() > 64)
+            return false;
+
         nvs_handle_t nvsRWHandle;
         if (nvs_open("storage", NVS_READWRITE, &nvsRWHandle) != ESP_OK) return false;
 
@@ -934,10 +938,14 @@ namespace nd_network
         TickType_t notifyWait = 0;
         for (;;)
         {
-            if (g_bRebootRequested && millis() >= g_ulRebootAtMillis)
+            if (g_bRebootRequested)
             {
-                debugW("Rebooting system as requested...");
-                ESP.restart();
+                std::atomic_thread_fence(std::memory_order_acquire);
+                if (static_cast<int32_t>(millis() - g_ulRebootAtMillis) >= 0)
+                {
+                    debugW("Rebooting system as requested...");
+                    ESP.restart();
+                }
             }
 
             if (g_resetWifiTimeout.exchange(false))
@@ -1054,21 +1062,24 @@ namespace nd_network
                 unsigned long interval = entry.readInterval.load();
                 if (interval)
                 {
-                    unsigned long target = entry.lastReadMs.load() + interval;
-                    if (target <= now || (now < entry.lastReadMs.load()))
+                    const unsigned long elapsed = now - entry.lastReadMs.load();
+                    if (elapsed >= interval)
                         entry.flag.store(true);
-
-                    unsigned long remaining = (target > now) ? (target - now) : 0;
-                    if (remaining < nextEventMs) nextEventMs = remaining;
+                    else
+                        nextEventMs = std::min(nextEventMs, interval - elapsed);
                 }
 
                 if (entry.flag.exchange(false))
                 {
                     entry.reader();
                     entry.lastReadMs.store(millis());
+                    if (interval)
+                        nextEventMs = std::min(nextEventMs, interval);
                 }
             }
-            notifyWait = pdMS_TO_TICKS(nextEventMs);
+            // Never pass 0 ticks: a zero wait turns this priority-5 task into a busy loop
+            // that starves lower-priority Core 1 tasks like Debug Loop.
+            notifyWait = pdMS_TO_TICKS(std::max<unsigned long>(1, nextEventMs));
         }
     }
 
