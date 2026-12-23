@@ -334,7 +334,7 @@ String EffectManager::GetCurrentEffectName() const
     return String();
 }
 
-void EffectManager::SetCurrentEffectIndex(size_t i)
+void EffectManager::SetCurrentEffectIndex(size_t i, bool skipSave)
 {
     if (i >= EffectCount())
     {
@@ -342,6 +342,7 @@ void EffectManager::SetCurrentEffectIndex(size_t i)
         return;
     }
 
+    _skipSavePending.store(skipSave, std::memory_order_release);
     _requestedEffectIndex.store(static_cast<int64_t>(i), std::memory_order_release);
 }
 
@@ -1070,8 +1071,7 @@ void EffectManager::NextEffect(bool skipSave)
         nextIndex = (nextIndex + 1) % count;
     } while (enabled && false == _bPlayAll && false == IsEffectEnabled(nextIndex));
 
-    _skipSavePending.store(skipSave, std::memory_order_release);
-    SetCurrentEffectIndex(nextIndex);
+    SetCurrentEffectIndex(nextIndex, skipSave);
 }
 
 // Go back to the previous effect and abort the current one.

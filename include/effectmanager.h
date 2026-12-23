@@ -260,7 +260,7 @@ public:
     size_t GetCurrentEffectIndex() const;
     LEDStripEffect& GetCurrentEffect() const;
     String GetCurrentEffectName() const;
-    void SetCurrentEffectIndex(size_t i);
+    void SetCurrentEffectIndex(size_t i, bool skipSave = false);
     uint GetTimeUsedByCurrentEffect() const;
     uint GetTimeRemainingForCurrentEffect() const;
     uint GetEffectiveInterval() const;
