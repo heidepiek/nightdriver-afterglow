@@ -133,7 +133,7 @@ class CWebServer
 
     void HandleWifiSave(AsyncWebServerRequest *request);
     void SetupStationMode();
-    void SetupCaptivePortalMode();
+    bool SetupCaptivePortalMode();
 
     void RegisterSystemEndpoints();
     void RegisterApiEndpoints();
