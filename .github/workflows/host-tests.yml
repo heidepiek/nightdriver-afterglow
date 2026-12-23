@@ -1,0 +1,23 @@
+name: Host ASan/UBSan Tests
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'tools/host_test/**'
+      - '.github/workflows/host-tests.yml'
+  pull_request:
+    paths:
+      - 'tools/host_test/**'
+      - '.github/workflows/host-tests.yml'
+
+jobs:
+  host-asan:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and run host ASan/UBSan harness
+        run: make -C tools/host_test CXX=g++ test
