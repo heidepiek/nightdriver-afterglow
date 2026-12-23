@@ -333,13 +333,14 @@ bool DeviceConfig::DeserializeFromJSON(const JsonObjectConst& jsonObject, bool s
     if (ntpServer.isEmpty())
         ntpServer = NTP_SERVER_DEFAULT;
 
+    bool ok = true;
     if (jsonObject[TimeZoneTag].is<String>())
-        return SetTimeZone(jsonObject[TimeZoneTag], true);
+        ok = SetTimeZone(jsonObject[TimeZoneTag], true);
 
-    if (!skipWrite)
+    if (!skipWrite && ok)
         SaveToJSON();
 
-    return true;
+    return ok;
 }
 
 void DeviceConfig::RemovePersisted()

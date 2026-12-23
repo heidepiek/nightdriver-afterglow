@@ -217,7 +217,7 @@ function scan_ssids() {
         for (var i = 0; i < data.length; i++) {
             var opt = document.createElement('option');
             opt.value = data[i].ssid;
-            opt.innerHTML = get_strength_bar(data[i].rssi) + ' ' + data[i].ssid;
+            opt.textContent = get_strength_bar(data[i].rssi) + ' ' + data[i].ssid;
             sel.appendChild(opt);
         }
     });
