@@ -314,11 +314,17 @@ bool RemoveJSONFile(const String & fileName)
 #if ENABLE_AUDIO
     g_Analyzer.Pause();
 #endif
-    bool result = UserFS.remove(fileName);
+    // Remove any leftover backup FIRST so a concurrent LoadJSONFile() cannot
+    // recover the backup between removing the primary and checking for .bak.
+    const String bakFileName = fileName + ".bak";
+    bool bakRemoved = true;
+    if (UserFS.exists(bakFileName))
+        bakRemoved = UserFS.remove(bakFileName);
+    const bool primaryRemoved = UserFS.remove(fileName);
 #if ENABLE_AUDIO
     g_Analyzer.Resume();
 #endif
-    return result;
+    return primaryRemoved && bakRemoved;
 }
 
 size_t JSONWriter::RegisterWriter(const std::function<void()>& writer)

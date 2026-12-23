@@ -834,14 +834,36 @@ namespace nd_network
         nvs_handle_t nvsRWHandle;
         if (nvs_open("storage", NVS_READWRITE, &nvsRWHandle) != ESP_OK) return false;
 
-        bool success = (safe_nvs_set_str(nvsRWHandle, GetWiFiConfigKey(source, "WiFi_ssid").c_str(), WiFi_ssid.c_str()) == ESP_OK) &&
-                       (safe_nvs_set_str(nvsRWHandle, GetWiFiConfigKey(source, "WiFi_password").c_str(), WiFi_password.c_str()) == ESP_OK);
+        const String ssidKey = GetWiFiConfigKey(source, "WiFi_ssid");
+        const String passKey = GetWiFiConfigKey(source, "WiFi_password");
 
-        if (success)
+        char prevSsid[65];
+        char prevPass[65];
+        size_t prevSsidLen = std::size(prevSsid);
+        size_t prevPassLen = std::size(prevPass);
+        const bool hadPrevSsid = (nvs_get_str(nvsRWHandle, ssidKey.c_str(), prevSsid, &prevSsidLen) == ESP_OK);
+        const bool hadPrevPass = (nvs_get_str(nvsRWHandle, passKey.c_str(), prevPass, &prevPassLen) == ESP_OK);
+
+        bool success = (safe_nvs_set_str(nvsRWHandle, ssidKey.c_str(), WiFi_ssid.c_str()) == ESP_OK) &&
+                       (safe_nvs_set_str(nvsRWHandle, passKey.c_str(), WiFi_password.c_str()) == ESP_OK) &&
+                       (safe_nvs_commit(nvsRWHandle) == ESP_OK);
+
+        if (!success)
         {
+            // Roll back so a partial write never leaves a mixed SSID/password pair.
+            if (hadPrevSsid)
+                safe_nvs_set_str(nvsRWHandle, ssidKey.c_str(), prevSsid);
+            else
+                safe_nvs_erase_key(nvsRWHandle, ssidKey.c_str());
+
+            if (hadPrevPass)
+                safe_nvs_set_str(nvsRWHandle, passKey.c_str(), prevPass);
+            else
+                safe_nvs_erase_key(nvsRWHandle, passKey.c_str());
+
             safe_nvs_commit(nvsRWHandle);
         }
-        if (success)
+        else
         {
             if (WiFi.isConnected() || WiFi.status() == WL_CONNECT_FAILED)
             {
@@ -1052,7 +1074,6 @@ namespace nd_network
 
             auto &networkReader = g_ptrSystem->GetNetworkReader();
             unsigned long now = millis();
-            unsigned long nextEventMs = 1000;
 
             for (auto &entryPtr : networkReader.readers)
             {
@@ -1065,21 +1086,38 @@ namespace nd_network
                     const unsigned long elapsed = now - entry.lastReadMs.load();
                     if (elapsed >= interval)
                         entry.flag.store(true);
-                    else
-                        nextEventMs = std::min(nextEventMs, interval - elapsed);
                 }
 
                 if (entry.flag.exchange(false))
                 {
                     entry.reader();
                     entry.lastReadMs.store(millis());
-                    if (interval)
-                        nextEventMs = std::min(nextEventMs, interval);
                 }
             }
-            // Never pass 0 ticks: a zero wait turns this priority-5 task into a busy loop
-            // that starves lower-priority Core 1 tasks like Debug Loop.
-            notifyWait = pdMS_TO_TICKS(std::max<unsigned long>(1, nextEventMs));
+
+            // Recompute remaining waits from a fresh timestamp so a slow callback
+            // does not push earlier periodic readers out by an extra full interval.
+            const unsigned long afterMs = millis();
+            unsigned long nextEventMs = 1000;
+            for (const auto &entryPtr : networkReader.readers)
+            {
+                const auto &entry = *entryPtr;
+                if (entry.canceled.load()) continue;
+                const unsigned long interval = entry.readInterval.load();
+                if (!interval) continue;
+
+                const unsigned long elapsed = afterMs - entry.lastReadMs.load();
+                if (elapsed >= interval)
+                {
+                    nextEventMs = 1;
+                    break;
+                }
+                nextEventMs = std::min(nextEventMs, interval - elapsed);
+            }
+
+            // Clamp after tick conversion so a 100 Hz tick config cannot truncate
+            // pdMS_TO_TICKS(1) to 0 and turn this priority-5 task into a busy loop.
+            notifyWait = std::max<TickType_t>(1, pdMS_TO_TICKS(nextEventMs));
         }
     }
 
