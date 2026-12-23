@@ -42,6 +42,7 @@
 #include <esp_arduino_version.h>
 #include <esp_timer.h>
 #include <freertos/task.h>
+#include <mutex>
 #include <utility>
 
 #include "nd_panic.h"
@@ -181,6 +182,7 @@ private:
     #endif
 
 
+    mutable std::mutex _effectTasksMutex;
     std::vector<TaskHandle_t> _vEffectTasks;
 
     static void EffectTaskEntry(void *pVoid);
