@@ -34,7 +34,7 @@ class PatternMouseClock : public EffectWithId<PatternMouseClock>
     static constexpr int DIGIT_Y     = 2 + Y_OFFSET;
     static constexpr int FLOOR_Y     = 28 + Y_OFFSET;      // nose height of the mouse when walking
     static constexpr int AMPM_Y      = (MATRIX_HEIGHT > 32) ? (FLOOR_Y - 2) : (MATRIX_HEIGHT - 6);
-    static constexpr int DIGIT_X[4]  = { 1, 16, 34, 49 };
+    static constexpr int DIGIT_X_BASE[4]  = { 1, 16, 34, 49 };
 
     // 5x7 digits, one bit per cheese wedge
     static constexpr uint8_t FONT[10][7] = {
@@ -92,6 +92,19 @@ class PatternMouseClock : public EffectWithId<PatternMouseClock>
         }
         tens = (!Is24Hour() && hour < 10) ? BLANK_DIGIT : hour / 10;
         ones = hour % 10;
+    }
+
+    // Center the visible HH:MM / H:MM block on MATRIX_WIDTH (AM/PM stays put)
+    int DigitX(int i) const
+    {
+        // 5 wedges * SPACING wide
+        constexpr int digitW = 5 * SPACING; // 15
+        const bool blank = (_shown[0] == BLANK_DIGIT);
+        const int left  = blank ? DIGIT_X_BASE[1] : DIGIT_X_BASE[0];
+        const int right = DIGIT_X_BASE[3] + digitW;
+        const int wantLeft = (MATRIX_WIDTH - (right - left)) / 2;
+        const int off = wantLeft - left;
+        return DIGIT_X_BASE[i] + off;
     }
 
     void SyncDisplayedTime(const tm & t)
@@ -178,7 +191,7 @@ class PatternMouseClock : public EffectWithId<PatternMouseClock>
             if (!WedgeAt(_shown[digitIdx], idx) || ((_eaten >> idx) & 1))
                 continue;
 
-            const int wx = DIGIT_X[digitIdx] + (idx % 5) * SPACING + 1;
+            const int wx = DigitX(digitIdx) + (idx % 5) * SPACING + 1;
             const int wy = DIGIT_Y + (idx / 5) * SPACING + 1;
             const int ahead = (wx - _x) * _dir;
 
@@ -380,13 +393,14 @@ class PatternMouseClock : public EffectWithId<PatternMouseClock>
 
         for (int n = 0; n < 35; n++)
             if (WedgeAt(value, n) && !(masked && ((_eaten >> n) & 1)))
-                DrawWedge(DIGIT_X[idx] + (n % 5) * SPACING, DIGIT_Y + (n / 5) * SPACING);
+                DrawWedge(DigitX(idx) + (n % 5) * SPACING, DIGIT_Y + (n / 5) * SPACING);
     }
 
     void DrawColon()
     {
-        DrawWedge(30, DIGIT_Y + 6);
-        DrawWedge(30, DIGIT_Y + 13);
+        const int cx = (DigitX(1) + 5 * SPACING + DigitX(2)) / 2;
+        DrawWedge(cx, DIGIT_Y + 6);
+        DrawWedge(cx, DIGIT_Y + 13);
     }
 
     // "AM" or "PM" in the bottom right corner

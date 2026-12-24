@@ -45,8 +45,8 @@ private:
     static constexpr int AMPM_Y           = (MATRIX_HEIGHT > 32) ? (PATROL_Y - 2) : (MATRIX_HEIGHT - 6);
 
     // Digit X positions: HH : MM  (colon is drawn separately)
-    // Approximate centers so the whole clock is nicely centered on 64 px
-    static constexpr int DIGIT_X[4] = { 4, 16, 38, 50 }; // H1 H2 M1 M2
+    // Base layout centered on 64 px; shifted at draw-time when leading hour digit is blank
+    static constexpr int DIGIT_X_BASE[4] = { 4, 16, 38, 50 }; // H1 H2 M1 M2
 
     // ---- Digit patterns (5x7, 1 = pellet) ----
     static constexpr uint8_t digitPatterns[10][DIGIT_GRID_H] = {
@@ -146,6 +146,19 @@ private:
         }
         tens = (!Is24Hour() && hour < 10) ? BLANK_DIGIT : hour / 10;
         ones = hour % 10;
+    }
+
+    // Center the visible HH:MM / H:MM block on MATRIX_WIDTH (AM/PM stays put)
+    int DigitX(int i) const
+    {
+        // Digit is 5 pellet columns at PELLET_SPACING
+        constexpr int digitW = DIGIT_GRID_W * PELLET_SPACING; // 10
+        const bool blank = (_digits[0] == BLANK_DIGIT);
+        const int left  = blank ? DIGIT_X_BASE[1] : DIGIT_X_BASE[0];
+        const int right = DIGIT_X_BASE[3] + digitW;
+        const int wantLeft = (MATRIX_WIDTH - (right - left)) / 2;
+        const int off = wantLeft - left;
+        return DIGIT_X_BASE[i] + off;
     }
 
     // Which pellets of each digit have been eaten (bitmask, 5 bytes = 40 bits > 35)
@@ -301,7 +314,7 @@ private:
         _digitBeingEaten[digitIdx] = true;
 
         const PathStep& first = eatingPaths[digitVal][0];
-        _pacX = DIGIT_X[digitIdx] + first.col * PELLET_SPACING;
+        _pacX = DigitX(digitIdx) + first.col * PELLET_SPACING;
         _pacY = TIME_Y + first.row * PELLET_SPACING;
 
         // Initial direction from first → second step
@@ -363,7 +376,7 @@ private:
     void DrawColon(bool visible)
     {
         if (!visible) return;
-        int cx = (DIGIT_X[1] + 4 * PELLET_SPACING + DIGIT_X[2]) / 2;
+        int cx = (DigitX(1) + 4 * PELLET_SPACING + DigitX(2)) / 2;
         DrawPellet(cx, TIME_Y + 3, CRGB::White);
         DrawPellet(cx, TIME_Y + 9, CRGB::White);
     }
@@ -508,7 +521,7 @@ private:
         uint8_t curVal = _digits[tIdx];
         const PathStep& first = eatingPaths[curVal][0];
 
-        float targetX = DIGIT_X[tIdx] + first.col * PELLET_SPACING;
+        float targetX = DigitX(tIdx) + first.col * PELLET_SPACING;
         float targetY = TIME_Y + first.row * PELLET_SPACING;
         float speed   = EATING_SPEED;
 
@@ -548,7 +561,7 @@ private:
             return;
         }
 
-        float targetX = DIGIT_X[_eatingDigitIdx] + step.col * PELLET_SPACING;
+        float targetX = DigitX(_eatingDigitIdx) + step.col * PELLET_SPACING;
         float targetY = TIME_Y + step.row * PELLET_SPACING;
         float speed   = EATING_SPEED;
 
@@ -604,7 +617,7 @@ private:
             for (uint8_t col = 0; col < DIGIT_GRID_W; col++)
             {
                 if (!IsPellet(pattern[row], col)) continue;
-                float px = DIGIT_X[_eatingDigitIdx] + col * PELLET_SPACING;
+                float px = DigitX(_eatingDigitIdx) + col * PELLET_SPACING;
                 float py = TIME_Y + row * PELLET_SPACING;
                 float ddx = px - _pacX;
                 float ddy = py - _pacY;
@@ -649,7 +662,7 @@ private:
                 _state = PACMAN_TARGETING;
                 uint8_t nextIdx = _targetQueue[_targetQueueIdx];
                 const PathStep& ns = eatingPaths[_digits[nextIdx]][0];
-                float nx = DIGIT_X[nextIdx] + ns.col * PELLET_SPACING;
+                float nx = DigitX(nextIdx) + ns.col * PELLET_SPACING;
                 _direction = (nx > _pacX) ? 1 : -1;
             }
             else
@@ -714,7 +727,7 @@ private:
                 _state = PACMAN_TARGETING;
                 uint8_t firstIdx = _targetQueue[0];
                 const PathStep& fs = eatingPaths[_digits[firstIdx]][0];
-                float fx = DIGIT_X[firstIdx] + fs.col * PELLET_SPACING;
+                float fx = DigitX(firstIdx) + fs.col * PELLET_SPACING;
                 _direction = (fx > _pacX) ? 1 : -1;
             }
             else
@@ -807,7 +820,7 @@ public:
 
         // Draw digits
         for (int i = 0; i < 4; i++)
-            DrawDigit(i, _digits[i], DIGIT_X[i], TIME_Y);
+            DrawDigit(i, _digits[i], DigitX(i), TIME_Y);
 
         // Blinking colon
         bool colonOn = (millis() % 1000) < 500;

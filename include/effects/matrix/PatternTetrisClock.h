@@ -364,38 +364,67 @@ private:
                     }
         };
 
-        const int tx = BX + BW + 6;
-        const int ty = 4;
+        // ------------------------------------------------------------------
+        // Layout on a 64-wide panel:
+        //   board cells  x = BX .. BX+BW-1  (= 2..11)
+        //   right border x = BX+BW          (= 12)
+        //   free strip   x = 13 .. 63
+        //
+        // Center HH:MM (or H:MM) in the free strip. In 12h mode leave a
+        // fixed slot on the far right for AM/PM so the digits sit in the
+        // true middle between the board and that AM/PM slot.
+        // ------------------------------------------------------------------
+        // Free strip right of the board. Center the whole group:
+        //   [H?]H : MM AM/PM  as one block. AM/PM tight after minutes.
+        const int freeL = BX + BW + 2;              // 14
+        const int freeR = MATRIX_WIDTH;             // 64
+        const bool blankLead = (!use24 && (hour / 10) == 0);
+
+        // H:MM ≈ 26, HH:MM ≈ 34; AM/PM = 2 gap + 7
+        const int timeW = blankLead ? 26 : 34;
+        const int ampmW = use24 ? 0 : 9;
+        const int groupW = timeW + ampmW;
+        const int tx = freeL + (freeR - freeL - groupW) / 2;
+        const int ty = (MATRIX_HEIGHT >= 64) ? 12 : 4;
         const CRGB fg = CRGB::White;
         const CRGB dim(80, 80, 100);
 
-        // Hour: skip leading zero in 12h mode
         const int hTens = hour / 10;
         const int hOnes = hour % 10;
-        if (use24 || hTens > 0)
-            drawDigit2x(tx, ty, hTens, fg);
-        drawDigit2x(tx + 8, ty, hOnes, fg);
+        int x = tx;
+        if (!blankLead)
+        {
+            drawDigit2x(x, ty, hTens, fg);
+            x += 8;
+        }
+        drawDigit2x(x, ty, hOnes, fg);
+        x += 6;
 
-        // Blinking colon
+        // Blinking colon (two dots)
+        const int colonX = x + 1;
         if ((millis() / 500) & 1)
         {
-            g()->setPixel(tx + 15, ty + 3, fg);
-            g()->setPixel(tx + 15, ty + 7, fg);
+            g()->setPixel(colonX, ty + 3, fg);
+            g()->setPixel(colonX, ty + 7, fg);
         }
+        x = colonX + 3;
 
-        drawDigit2x(tx + 18, ty, t.tm_min / 10, fg);
-        drawDigit2x(tx + 26, ty, t.tm_min % 10, fg);
+        drawDigit2x(x, ty, t.tm_min / 10, fg);
+        const int minX = x;
+        x += 8;
+        drawDigit2x(x, ty, t.tm_min % 10, fg);
+        x += 6;   // past last minute digit
 
-        // AM/PM directly after the time (to the right of MM)
+        // AM/PM tight after minutes; whole group is already centered
         if (!use24)
-            DrawAmPm(tx + 34, ty + 5, t.tm_hour >= 12);
+            DrawAmPm(x + 2, ty + 5, t.tm_hour >= 12);
 
-        // Seconds (small)
-        drawDigit(tx + 18, ty + 14, t.tm_sec / 10, dim);
-        drawDigit(tx + 22, ty + 14, t.tm_sec % 10, dim);
+        // Seconds under the minutes
+        drawDigit(minX,     ty + 14, t.tm_sec / 10, dim);
+        drawDigit(minX + 4, ty + 14, t.tm_sec % 10, dim);
 
-        // Score at the bottom
-        int sx = tx;
+        // Score along the bottom of the free strip
+        int sx = freeL;
         int sy = MATRIX_HEIGHT - 6;
         uint16_t sc = _score;
         if (sc > 9999) sc = 9999;

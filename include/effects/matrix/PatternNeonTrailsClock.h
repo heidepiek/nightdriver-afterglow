@@ -32,7 +32,7 @@ class PatternNeonTrailsClock : public EffectWithId<PatternNeonTrailsClock>
     static constexpr int DIGIT_H     = 20;                  // and 21 pixels high
     static constexpr int Y_OFFSET    = (MATRIX_HEIGHT > 32) ? (MATRIX_HEIGHT - 32) / 2 : 0;
     static constexpr int DIGIT_Y     = 3 + Y_OFFSET;
-    static constexpr int DIGIT_X[4]  = { 5, 19, 35, 49 };
+    static constexpr int DIGIT_X_BASE[4]  = { 5, 19, 35, 49 };
     static constexpr int AMPM_X      = MATRIX_WIDTH - 7;
     static constexpr int AMPM_Y      = DIGIT_Y + DIGIT_H + 4;
 
@@ -103,6 +103,17 @@ class PatternNeonTrailsClock : public EffectWithId<PatternNeonTrailsClock>
         }
         tens = (!Is24Hour() && hour < 10) ? BLANK_DIGIT : hour / 10;
         ones = hour % 10;
+    }
+
+    // Center the visible HH:MM / H:MM block on MATRIX_WIDTH (AM/PM stays put)
+    int DigitX(int i) const
+    {
+        const bool blank = (_shown[0] == BLANK_DIGIT);
+        const int left  = blank ? DIGIT_X_BASE[1] : DIGIT_X_BASE[0];
+        const int right = DIGIT_X_BASE[3] + DIGIT_W; // DIGIT_W = 10
+        const int wantLeft = (MATRIX_WIDTH - (right - left)) / 2;
+        const int off = wantLeft - left;
+        return DIGIT_X_BASE[i] + off;
     }
 
     void SyncDisplayedTime(const tm & t)
@@ -370,7 +381,7 @@ class PatternNeonTrailsClock : public EffectWithId<PatternNeonTrailsClock>
             {
                 int px, py;
                 SegPixel(seg, n, px, py);
-                Pixel(DIGIT_X[idx] + px, DIGIT_Y + py, color);
+                Pixel(DigitX(idx) + px, DIGIT_Y + py, color);
             }
         }
     }
@@ -378,11 +389,13 @@ class PatternNeonTrailsClock : public EffectWithId<PatternNeonTrailsClock>
     void DrawColon()
     {
         const CRGB cyan(0, 230, 255);
+        // Midpoint between hour-ones and minute-tens
+        const int cx = (DigitX(1) + DIGIT_W + DigitX(2)) / 2;
         for (int dy = 0; dy < 2; dy++)
             for (int dx = 0; dx < 2; dx++)
             {
-                Pixel(31 + dx, DIGIT_Y + 6 + dy, cyan);
-                Pixel(31 + dx, DIGIT_Y + 13 + dy, cyan);
+                Pixel(cx + dx, DIGIT_Y + 6 + dy, cyan);
+                Pixel(cx + dx, DIGIT_Y + 13 + dy, cyan);
             }
     }
 
@@ -433,7 +446,7 @@ class PatternNeonTrailsClock : public EffectWithId<PatternNeonTrailsClock>
                 {
                     int px, py;
                     SegPixel(_seg, std::min(_prog, SegLen(_seg)), px, py);
-                    Pixel(DIGIT_X[d] + px, DIGIT_Y + py, white);
+                    Pixel(DigitX(d) + px, DIGIT_Y + py, white);
                 }
             }
         }
