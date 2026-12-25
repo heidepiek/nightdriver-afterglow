@@ -124,6 +124,7 @@
 
     #include "effects/matrix/PatternAlienText.h"
     #include "effects/matrix/PatternAnimatedGIF.h"
+    #include "effects/matrix/PatternBombermanClock.h"
     #include "effects/matrix/PatternBounce.h"
     #include "effects/matrix/PatternCircuit.h"
     #include "effects/matrix/PatternCube.h"
@@ -472,6 +473,7 @@ void LoadEffectFactories()
             Effect<PatternFlipClock>(),
 #endif
             Effect<PatternAlienText>(),
+            Effect<PatternBombermanClock>(),
             Effect<PatternBounce>(),
             Effect<PatternWave>(),
             Effect<PatternSwirl>(),
