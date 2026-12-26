@@ -11,7 +11,7 @@ private:
     static constexpr int W = MATRIX_WIDTH;
     static constexpr int H = MATRIX_HEIGHT;
     static constexpr bool TALL = H >= 64;
-    static constexpr int SY = TALL ? 2 : 1;              // vertical digit scale
+    static constexpr int SY = TALL ? 2 : 1;              // vertical digit scale 
     static constexpr int GLASS_Y = TALL ? 8 : 1;
     static constexpr int GLASS_H = TALL ? 41 : 25;
     static constexpr int DIGIT_Y = GLASS_Y + (TALL ? 8 : 6);
@@ -94,9 +94,26 @@ private:
 
         Wire(x + 3, 8, CRGB(28, 12, 4), false);          // unlit cathodes behind
 
+        if (digit < 0) return;                           // tube switched off
+
         const int f = 92 + (int)((millis() / 70 + x * 7) % 9);   // gentle flicker
         Wire(x + 3, digit, CRGB(95 * f / 100, 24 * f / 100, 0), true);
         Wire(x + 3, digit, CRGB(255 * f / 100, 140 * f / 100, 30 * f / 100), false);
+    }
+
+    // Small 3x4 AM / PM under the colon dots
+    void AmPm(bool pm, CRGB c)
+    {
+        static constexpr uint16_t A = 0b010101111101, P = 0b111101111100,
+                                  M = 0b101111101101;
+        const uint16_t first = pm ? P : A;
+        const int x = 28;                  // fits between the two middle tubes
+        const int y = DIGIT_Y + (TALL ? 23 : 13);
+        for (int i = 0; i < 12; ++i)
+        {
+            if (first & (1 << (11 - i))) Px(x + i % 3, y + i / 3, c);
+            if (M & (1 << (11 - i)))     Px(x + 4 + i % 3, y + i / 3, c);
+        }
     }
 
 public:
@@ -117,7 +134,8 @@ public:
         localtime_r(&raw, &t);
 
         int hour = t.tm_hour;
-        if (!g_ptrSystem->GetDeviceConfig().Use24HourClock())
+        const bool h12 = !g_ptrSystem->GetDeviceConfig().Use24HourClock();
+        if (h12)
         {
             hour %= 12;
             if (hour == 0) hour = 12;
@@ -135,8 +153,12 @@ public:
         for (int i = 0; i < 4; ++i)
         {
             const bool rolling = since < 600u + i * 250u;   // settle left to right
-            Tube(pos[i], rolling ? (int)((since / 60 + i * 3) % 10) : digits[i]);
+            const bool off = h12 && i == 0 && digits[0] == 0;   // no leading zero
+            Tube(pos[i], rolling ? (int)((since / 60 + i * 3) % 10) : off ? -1 : digits[i]);
         }
+
+        if (h12)                                          // same orange as the digits
+            AmPm(t.tm_hour >= 12, CRGB(255, 140, 30));
 
         // Neon colon
         const CRGB dot = ((millis() / 500) & 1) ? CRGB(255, 130, 20) : CRGB(60, 22, 0);

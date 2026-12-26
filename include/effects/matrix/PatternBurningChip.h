@@ -155,6 +155,25 @@ private:
 
     static constexpr bool TALL() { return H >= 64; }
 
+    // 12 hour mode only: small AM / PM in the bottom right corner
+    void AmPm()
+    {
+        if (g_ptrSystem->GetDeviceConfig().Use24HourClock()) return;
+        time_t raw = time(nullptr);
+        struct tm tm{};
+        localtime_r(&raw, &tm);
+
+        static constexpr uint16_t A = 0b010101111101, P = 0b111101111100,
+                                  M = 0b101111101101;
+        const uint16_t first = tm.tm_hour >= 12 ? P : A;
+        const CRGB c(225, 225, 235);                 // same as the time
+        for (int i = 0; i < 12; ++i)
+        {
+            if (first & (1 << (11 - i))) Box(56 + i % 3, H - 5 + i / 3, 1, 1, c);
+            if (M & (1 << (11 - i)))     Box(60 + i % 3, H - 5 + i / 3, 1, 1, c);
+        }
+    }
+
 public:
     PatternBurningChip() : EffectWithId<PatternBurningChip>("Burning Chip") {}
     PatternBurningChip(const JsonObjectConst & json) : EffectWithId<PatternBurningChip>(json) {}
@@ -174,6 +193,7 @@ public:
 
         g()->Clear();
         Board();
+        AmPm();
 
         if (_burn && now - _burn >= SHOW_MS)
         {
