@@ -127,6 +127,7 @@
     #include "effects/matrix/PatternArduinoCave.h"
     #include "effects/matrix/PatternBombermanClock.h"
     #include "effects/matrix/PatternBounce.h"
+    #include "effects/matrix/PatternBurningChip.h"
     #include "effects/matrix/PatternCircuit.h"
     #include "effects/matrix/PatternCube.h"
     #include "effects/matrix/PatternFlipClock.h"
@@ -140,6 +141,7 @@
     #include "effects/matrix/PatternNeonTrailsClock.h"
     #include "effects/matrix/PatternPacmanClock.h"
     #include "effects/matrix/PatternPongClock.h"
+    #include "effects/matrix/PatternResistorClock.h"
     #include "effects/matrix/PatternTetrisClock.h"
 #if ENABLE_AUDIO
     #include "effects/matrix/PatternPulse.h"
@@ -478,6 +480,8 @@ void LoadEffectFactories()
             Effect<PatternAlienText>(),
             Effect<PatternBombermanClock>(),
             Effect<PatternArduinoCave>(),
+            Effect<PatternBurningChip>(),
+            Effect<PatternResistorClock>(),
             Effect<PatternBounce>(),
             Effect<PatternWave>(),
             Effect<PatternSwirl>(),
