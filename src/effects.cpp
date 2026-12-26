@@ -124,12 +124,14 @@
 
     #include "effects/matrix/PatternAlienText.h"
     #include "effects/matrix/PatternAnimatedGIF.h"
+    #include "effects/matrix/PatternArduinoCave.h"
     #include "effects/matrix/PatternBombermanClock.h"
     #include "effects/matrix/PatternBounce.h"
     #include "effects/matrix/PatternCircuit.h"
     #include "effects/matrix/PatternCube.h"
     #include "effects/matrix/PatternFlipClock.h"
     #include "effects/matrix/PatternLife.h"
+    #include "effects/matrix/PatternManCaveClock.h"
     #include "effects/matrix/PatternMandala.h"
     #include "effects/matrix/PatternMatrixRainClock.h"
     #include "effects/matrix/PatternMaze.h"
@@ -427,6 +429,7 @@ void LoadEffectFactories()
             Effect<PatternAnimatedGIF>("Tesseract", GIFIdentifier::Tesseract),
             Effect<PatternAnimatedGIF>("Nyancat", GIFIdentifier::Nyancat),
             Effect<PatternLife>(),
+            Effect<PatternManCaveClock>(),
             Effect<PatternMatrixRainClock>(),
             Effect<PatternMouseClock>(),
             Effect<PatternNeonTrailsClock>(),
@@ -474,6 +477,7 @@ void LoadEffectFactories()
 #endif
             Effect<PatternAlienText>(),
             Effect<PatternBombermanClock>(),
+            Effect<PatternArduinoCave>(),
             Effect<PatternBounce>(),
             Effect<PatternWave>(),
             Effect<PatternSwirl>(),
