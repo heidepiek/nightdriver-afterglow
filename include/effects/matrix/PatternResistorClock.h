@@ -114,6 +114,19 @@ private:
         }
     }
 
+    void AmPm(int x, int y, bool pm)
+    {
+        static constexpr uint16_t A = 0b010101111101101, P = 0b111101111100100,
+                                  M = 0b101111111101101;
+        const uint16_t first = pm ? P : A;
+        const CRGB c = pm ? CRGB(255, 60, 160) : CRGB(0, 220, 255);
+        for (int i = 0; i < 15; ++i)
+        {
+            if (first & (1 << (14 - i))) Box(x + i % 3, y + i / 3, 1, 1, c);
+            if (M & (1 << (14 - i)))     Box(x + 4 + i % 3, y + i / 3, 1, 1, c);
+        }
+    }
+
 public:
     PatternResistorClock() : EffectWithId<PatternResistorClock>("Resistor Clock") {}
     PatternResistorClock(const JsonObjectConst & json) : EffectWithId<PatternResistorClock>(json) {}
@@ -133,17 +146,17 @@ public:
             if (hour == 0) hour = 12;
         }
 
-        Resistor(TALL ? 2 : 0, TALL ? 17 : 7, hour, 0);
-        Resistor(TALL ? 21 : 9, TALL ? 17 : 7, t.tm_min, 4000);
+        Resistor(TALL ? 1 : 0, TALL ? 15 : 7, hour, 0);
+        Resistor(TALL ? 18 : 9, TALL ? 15 : 7, t.tm_min, 4000);
 
         // Big cheat digits below the resistors
         const int s = TALL ? 2 : 1;
-        const int y = TALL ? 43 : 20;       // resting position
+        const int y = TALL ? 36 : 20;
 
         // Every full hour the resistor "burns out" for 8 seconds
         if (TEST_SMOKE || (t.tm_min == 0 && t.tm_sec < 8))
         {
-            Smoke(TALL ? 20 : 8);
+            Smoke(TALL ? 16 : 8);
             Oops(TALL ? 45 : 21, TALL ? 3 : 1);
             return;
         }
@@ -151,7 +164,12 @@ public:
         const int x = (W - 29 * s) / 2;     // 4 digits and a colon
         const int digits[4] = {hour / 10, hour % 10, t.tm_min / 10, t.tm_min % 10};
         const int pos[4] = {0, 6, 18, 24};
+        const bool h12 = !g_ptrSystem->GetDeviceConfig().Use24HourClock();
+        if (h12)                            // AM/PM only in 12 hour mode
+            AmPm(TALL ? 28 : 51, TALL ? 57 : 22, t.tm_hour >= 12);
+
         for (int n = 0; n < 4; ++n)
+            if (!(h12 && n == 0 && digits[0] == 0))
             BubbleDigit(x + pos[n] * s, y, digits[n], s, CRGB(255, 190, 90));
 
         if ((millis() / 500) & 1)           // blinking colon
