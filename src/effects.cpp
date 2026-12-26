@@ -139,6 +139,7 @@
     #include "effects/matrix/PatternMisc.h"
     #include "effects/matrix/PatternMouseClock.h"
     #include "effects/matrix/PatternNeonTrailsClock.h"
+    #include "effects/matrix/PatternNixieClock.h"
     #include "effects/matrix/PatternPacmanClock.h"
     #include "effects/matrix/PatternPongClock.h"
     #include "effects/matrix/PatternResistorClock.h"
@@ -481,6 +482,7 @@ void LoadEffectFactories()
             Effect<PatternBombermanClock>(),
             Effect<PatternArduinoCave>(),
             Effect<PatternBurningChip>(),
+            Effect<PatternNixieClock>(),
             Effect<PatternResistorClock>(),
             Effect<PatternBounce>(),
             Effect<PatternWave>(),
