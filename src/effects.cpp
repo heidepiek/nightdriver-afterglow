@@ -112,6 +112,7 @@
 #if USE_MATRIX
 
     #if ENABLE_WIFI
+        #include "effects/matrix/PatternBarometer.h"
         #include "effects/matrix/PatternStocks.h"
         #include "effects/matrix/PatternSubscribers.h"
         #include "effects/matrix/PatternWeather.h"
@@ -132,6 +133,7 @@
     #include "effects/matrix/PatternClawClock.h"
     #include "effects/matrix/PatternCube.h"
     #include "effects/matrix/PatternFlipClock.h"
+    #include "effects/matrix/PatternGasPumpClock.h"
     #include "effects/matrix/PatternLife.h"
     #include "effects/matrix/PatternManCaveClock.h"
     #include "effects/matrix/PatternMandala.h"
@@ -146,6 +148,7 @@
     #include "effects/matrix/PatternResistorClock.h"
     #include "effects/matrix/PatternRotaryClock.h"
     #include "effects/matrix/PatternTetrisClock.h"
+    #include "effects/matrix/PatternTubeTVClock.h"
 #if ENABLE_AUDIO
     #include "effects/matrix/PatternPulse.h"
 #endif
@@ -441,6 +444,8 @@ void LoadEffectFactories()
             Effect<PatternNeonTrailsClock>(),
             Effect<PatternPacmanClock>(),
             Effect<PatternTetrisClock>(),
+            Effect<PatternTubeTVClock>(),
+            Effect<PatternGasPumpClock>(),
             Effect<PatternCircuit>()
         );
 
@@ -448,6 +453,7 @@ void LoadEffectFactories()
         RegisterAll(*g_ptrEffectFactories,
             Effect<PatternStocks>(),
             Effect<PatternSubscribers>(),
+            Effect<PatternBarometer>(),
             Effect<PatternWeather>()
         );
         #endif
