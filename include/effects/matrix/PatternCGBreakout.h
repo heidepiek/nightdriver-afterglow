@@ -45,19 +45,19 @@ private:
     float xMin = 0.0f;
     float xMax = MATRIX_WIDTH - 1.0f;
 
-    static constexpr uint32_t font3x5[11][5] = {
-        {0b111, 0b101, 0b101, 0b101, 0b111}, // 0
-        {0b010, 0b110, 0b010, 0b010, 0b111}, // 1
-        {0b111, 0b001, 0b111, 0b100, 0b111}, // 2
-        {0b111, 0b001, 0b111, 0b001, 0b111}, // 3
-        {0b101, 0b101, 0b111, 0b001, 0b001}, // 4
-        {0b111, 0b100, 0b111, 0b001, 0b111}, // 5
-        {0b111, 0b100, 0b111, 0b101, 0b111}, // 6
-        {0b111, 0b001, 0b010, 0b100, 0b100}, // 7
-        {0b111, 0b101, 0b111, 0b101, 0b111}, // 8
-        {0b111, 0b101, 0b111, 0b001, 0b111}, // 9
-        {0b000, 0b010, 0b000, 0b010, 0b000}  // :
-    };
+    static constexpr std::array<std::array<uint32_t, 5>, 11> font3x5 = {{
+        {{0b111, 0b101, 0b101, 0b101, 0b111}}, // 0
+        {{0b010, 0b110, 0b010, 0b010, 0b111}}, // 1
+        {{0b111, 0b001, 0b111, 0b100, 0b111}}, // 2
+        {{0b111, 0b001, 0b111, 0b001, 0b111}}, // 3
+        {{0b101, 0b101, 0b111, 0b001, 0b001}}, // 4
+        {{0b111, 0b100, 0b111, 0b001, 0b111}}, // 5
+        {{0b111, 0b100, 0b111, 0b101, 0b111}}, // 6
+        {{0b111, 0b001, 0b010, 0b100, 0b100}}, // 7
+        {{0b111, 0b101, 0b111, 0b101, 0b111}}, // 8
+        {{0b111, 0b101, 0b111, 0b001, 0b111}}, // 9
+        {{0b000, 0b010, 0b000, 0b010, 0b000}}  // :
+    }};
 
 public:
     PatternCGBreakout() : EffectWithId<PatternCGBreakout>("CG Breakout") { ResetGame(); }
@@ -113,8 +113,13 @@ public:
 
         // Add time digits at the very top (like Pong score)
         // Time digits are stored as individual pixels for collision detection
+        int hour = t->tm_hour;
+        if (!g_ptrSystem->GetDeviceConfig().Use24HourClock()) {
+            hour %= 12;
+            if (hour == 0) hour = 12;
+        }
         std::array digits = {
-            (unsigned int)(t->tm_hour/10), (unsigned int)(t->tm_hour%10), 10u,
+            (unsigned int)(hour/10), (unsigned int)(hour%10), 10u,
             (unsigned int)(t->tm_min/10), (unsigned int)(t->tm_min%10)
         };
         unsigned int startX = (MATRIX_WIDTH - (5 * 4)) / 2;
