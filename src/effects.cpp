@@ -170,6 +170,7 @@
     #include "effects/matrix/PatternSMSupernova.h"
     #include "effects/matrix/PatternSMTwister.h"
     #include "effects/matrix/PatternSMWalkingMachine.h"
+    #include "effects/matrix/PatternSolderClock.h"
     #include "effects/matrix/PatternSpin.h"
     #include "effects/matrix/PatternSpiro.h"
     #include "effects/matrix/PatternSwirl.h"
@@ -484,6 +485,7 @@ void LoadEffectFactories()
             Effect<PatternBurningChip>(),
             Effect<PatternNixieClock>(),
             Effect<PatternResistorClock>(),
+            Effect<PatternSolderClock>(),
             Effect<PatternBounce>(),
             Effect<PatternWave>(),
             Effect<PatternSwirl>(),
