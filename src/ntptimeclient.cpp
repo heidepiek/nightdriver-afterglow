@@ -30,6 +30,7 @@
 
 #include "globals.h"
 #include <atomic>
+#include <cstdlib>
 #include <ctime>
 #include <mutex>
 #include <sys/time.h>
@@ -40,6 +41,7 @@
 
 #include "deviceconfig.h"
 #include "ledbuffer.h"
+#include "logger.h"
 #include "ntptimeclient.h"
 #include "systemcontainer.h"
 #include "systemhardwarehub.h"
@@ -49,11 +51,12 @@
 
 #include <esp_sntp.h>
 
-static DRAM_ATTR std::atomic<bool> l_bClockSet{false};
-static DRAM_ATTR std::atomic<bool> l_bPendingNotification{false};
-static DRAM_ATTR timeval l_pendingTv;
-static DRAM_ATTR int64_t l_pendingAdjustmentUs = 0;
-static DRAM_ATTR bool l_pendingLog = false;
+static std::atomic<bool> l_bClockSet{false};
+static std::atomic<bool> l_bPendingNotification{false};
+static timeval l_pendingTv;
+static int64_t l_pendingAdjustmentUs = 0;
+static bool l_pendingLog = false;
+static bool l_pendingImportantLog = false;
 
 bool NTPTimeClient::HasClockBeenSet()
 {
@@ -69,22 +72,25 @@ static void time_sync_notification_cb(struct timeval *tv)
 
         int64_t diffUs = 0;
         bool shouldLog = false;
+        bool importantLog = false;
 
         if (!l_bClockSet.load(std::memory_order_relaxed))
         {
             // Initial synchronization: step the system clock immediately rather than slewing
             settimeofday(tv, nullptr);
             shouldLog = true;
+            importantLog = true;
         }
         else
         {
             diffUs = ((int64_t)tv->tv_sec - now.tv_sec) * 1000000LL + ((int64_t)tv->tv_usec - now.tv_usec);
 
-            if (sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED)
+            if (std::abs(diffUs) >= 2000000LL) // 2 seconds or more
             {
                 shouldLog = true;
+                importantLog = true;
             }
-            else if (std::abs(diffUs) >= 2000000LL) // 2 seconds or more
+            else if (sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED)
             {
                 shouldLog = true;
             }
@@ -94,39 +100,44 @@ static void time_sync_notification_cb(struct timeval *tv)
         l_pendingTv = *tv;
         l_pendingAdjustmentUs = diffUs;
         l_pendingLog = shouldLog;
+        l_pendingImportantLog = importantLog;
         l_bPendingNotification.store(true, std::memory_order_release);
     }
 }
 
 void NTPTimeClient::ProcessPendingSyncNotification()
 {
-    if (l_bPendingNotification.load(std::memory_order_acquire))
+    if (l_bPendingNotification.exchange(false, std::memory_order_acq_rel))
     {
-        l_bPendingNotification.store(false, std::memory_order_relaxed);
-
         if (l_pendingLog)
         {
-            timeval tv = l_pendingTv;
-            struct tm timeinfo;
-            localtime_r(&tv.tv_sec, &timeinfo);
-            char time_str[64];
-            strftime(time_str, sizeof(time_str), "%Y-%m-%d %H:%M:%S %Z", &timeinfo);
+            const LogLevel logLevel = l_pendingImportantLog ? LogLevel::Info : LogLevel::Verbose;
+            if (Logger::IsEnabled(logLevel))
+            {
+                timeval tv = l_pendingTv;
+                struct tm timeinfo;
+                localtime_r(&tv.tv_sec, &timeinfo);
+                char time_str[64];
+                strftime(time_str, sizeof(time_str), "%Y-%m-%d %H:%M:%S %Z", &timeinfo);
 
-            if (l_pendingAdjustmentUs != 0)
-            {
-                float adjSec = static_cast<float>(l_pendingAdjustmentUs) / 1000000.0f;
-                debugI("NTP clock: response received, updated time to: %lld.%06lld (adjustment: %.3fs), Local: %s",
-                       (long long)tv.tv_sec,
-                       (long long)tv.tv_usec,
-                       adjSec,
-                       time_str);
-            }
-            else
-            {
-                debugI("NTP clock: response received, updated time to: %lld.%06lld, Local: %s",
-                       (long long)tv.tv_sec,
-                       (long long)tv.tv_usec,
-                       time_str);
+                if (l_pendingAdjustmentUs != 0)
+                {
+                    float adjSec = static_cast<float>(l_pendingAdjustmentUs) / 1000000.0f;
+                    LoggerInternal::DispatchLog(logLevel, TAG,
+                        "NTP clock: response received, updated time to: %lld.%06lld (adjustment: %.3fs), Local: %s\n",
+                        (long long)tv.tv_sec,
+                        (long long)tv.tv_usec,
+                        adjSec,
+                        time_str);
+                }
+                else
+                {
+                    LoggerInternal::DispatchLog(logLevel, TAG,
+                        "NTP clock: response received, updated time to: %lld.%06lld, Local: %s\n",
+                        (long long)tv.tv_sec,
+                        (long long)tv.tv_usec,
+                        time_str);
+                }
             }
         }
 

@@ -226,7 +226,7 @@ class CWebServer
     {
         _server.on(strUri, HTTP_GET, [strUri, file](AsyncWebServerRequest *request)
         {
-            debugI("GET for: %s", strUri);
+            debugV("GET for: %s", strUri);
             AsyncWebServerResponse *response = request->beginResponse(200, file.type, file.contents, file.length);
             if (file.encoding)
             {

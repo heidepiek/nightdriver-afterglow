@@ -254,7 +254,7 @@ bool SaveToJSONFile(const String & fileName, IJSONSerializable& object)
     }
 
     size_t bytesWritten = serializeJson(jsonDoc, file);
-    debugI("Number of bytes written to JSON file %s: %zu (expected %zu)", fileName.c_str(), (size_t)bytesWritten, (size_t)expectedBytes);
+    debugV("Number of bytes written to JSON file %s: %zu (expected %zu)", fileName.c_str(), (size_t)bytesWritten, (size_t)expectedBytes);
 
     file.flush();
     file.close();

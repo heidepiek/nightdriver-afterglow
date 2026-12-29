@@ -30,6 +30,8 @@
 
 #include "globals.h"
 #include <Arduino.h>
+#include <cstdint>
+#include <ctime>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -109,13 +111,20 @@ public:
     void Broadcast(std::string_view data);
     void Broadcast(LogLevel level, const char* tag, const char* message);
 
-    void PrintDmesg(std::function<void(const std::string&)> printFunc);
+    void PrintDmesg(std::function<void(std::string_view)> printFunc);
 
     // Internal use by TelnetServer
     void SetTelnetSink(IConsoleSink* sink);
     void ClearTelnetSink();
 
 private:
+    struct DmesgEntry
+    {
+        time_t timestamp = 0;
+        uint32_t bootMillis = 0;
+        std::string text;
+    };
+
     ConsoleManager();
 
     void AddDmesgLine(std::string_view line);
@@ -125,7 +134,7 @@ private:
     ConsoleByteHandler _byteHandler = nullptr;
     std::recursive_mutex _mutex;
 
-    std::vector<std::string> _dmesgBuffer;
+    std::vector<DmesgEntry> _dmesgBuffer;
     size_t _dmesgHead = 0;
     static constexpr size_t DMESG_BUFFER_SIZE = 256;
 };

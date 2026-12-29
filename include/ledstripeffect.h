@@ -177,6 +177,16 @@ class LEDStripEffect : public IJSONSerializable
         return true;
     }
 
+    // HasFrameToSend
+    //
+    // True when the effect rendered pixel updates that need to be pushed to the LEDs this pass.
+    // Idle/off effects return false once a blank frame has been latched so the output bus quiesces.
+
+    virtual bool HasFrameToSend() const
+    {
+        return true;
+    }
+
     // RequiresDoubleBuffering
     //
     // If a matrix effect requires the state of the last buffer be preserved, then it requires double buffering.

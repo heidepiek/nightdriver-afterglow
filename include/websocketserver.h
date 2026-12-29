@@ -56,9 +56,9 @@ public:
     {
         auto eventHandler = [](AsyncWebSocket * server, AsyncWebSocketClient * client, AwsEventType type, void * arg, uint8_t *data, size_t len) {
             if (type == WS_EVT_CONNECT) {
-                debugI("WS Client #%u connected to %s from %s", client->id(), server->url(), client->remoteIP().toString().c_str());
+                debugV("WS Client #%u connected to %s from %s", client->id(), server->url(), client->remoteIP().toString().c_str());
             } else if (type == WS_EVT_DISCONNECT) {
-                debugI("WS Client #%u disconnected from %s", client->id(), server->url());
+                debugV("WS Client #%u disconnected from %s", client->id(), server->url());
             } else if (type == WS_EVT_ERROR) {
                 uint16_t errCode = 0;
                 if (arg) {
