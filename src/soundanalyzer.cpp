@@ -302,7 +302,7 @@ void SoundAnalyzerBase::Pause()
         std::lock_guard<std::mutex> lock(_pauseMutex);
         if (_pauseCount == 0)
         {
-            debugI("Audio: Requesting pause of continuous ADC...");
+            debugV("Audio: Requesting pause of continuous ADC...");
             _pauseRequested = true;
             uint32_t start = millis();
             while (!_isPaused)
@@ -314,7 +314,7 @@ void SoundAnalyzerBase::Pause()
                 }
                 delay(5);
             }
-            debugI("Audio: Pause confirmed.");
+            debugV("Audio: Pause confirmed.");
         }
         _pauseCount++;
     }
@@ -332,7 +332,7 @@ void SoundAnalyzerBase::Resume()
             _pauseCount--;
             if (_pauseCount == 0)
             {
-                debugI("Audio: Requesting resume of continuous ADC...");
+                debugV("Audio: Requesting resume of continuous ADC...");
                 _pauseRequested = false;
                 uint32_t start = millis();
                 while (_isPaused)
@@ -344,7 +344,7 @@ void SoundAnalyzerBase::Resume()
                     }
                     delay(5);
                 }
-                debugI("Audio: Resume confirmed.");
+                debugV("Audio: Resume confirmed.");
             }
         }
     }
@@ -433,7 +433,7 @@ void SoundAnalyzerBase::RunSamplerPass()
     {
         if (_adc_handle && !_isPaused)
         {
-            debugI("Audio: Stopping continuous ADC from Audio Thread.");
+            debugV("Audio: Stopping continuous ADC from Audio Thread.");
             adc_continuous_stop(_adc_handle);
             _isPaused = true;
         }
@@ -443,7 +443,7 @@ void SoundAnalyzerBase::RunSamplerPass()
         }
         if (_adc_handle && _isPaused)
         {
-            debugI("Audio: Starting continuous ADC from Audio Thread.");
+            debugV("Audio: Starting continuous ADC from Audio Thread.");
             adc_continuous_start(_adc_handle);
             _isPaused = false;
         }

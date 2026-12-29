@@ -379,7 +379,7 @@ class PatternWeather : public EffectWithId<PatternWeather>
                 iconTomorrowFile = newIconTomorrowFile;
             }
 
-            debugI("Got tomorrow's temps: Lo %d, Hi %d, Icon %s", (int)lowTemp, (int)highTemp, newIconTomorrow.c_str());
+            debugV("Got tomorrow's temps: Lo %d, Hi %d, Icon %s", (int)lowTemp, (int)highTemp, newIconTomorrow.c_str());
 
             http.end();
             return true;
@@ -448,7 +448,7 @@ class PatternWeather : public EffectWithId<PatternWeather>
                     strLocationName = pszName;
             }
 
-            debugI("Got today's temps: Now %d Lo %d, Hi %d, Icon %s", (int)newTemp, (int)newLo, (int)newHigh, newIconToday.c_str());
+            debugV("Got today's temps: Now %d Lo %d, Hi %d, Icon %s", (int)newTemp, (int)newLo, (int)newHigh, newIconToday.c_str());
 
             http.end();
             return true;
@@ -503,11 +503,11 @@ class PatternWeather : public EffectWithId<PatternWeather>
     {
         if (_isFetching.exchange(true))
         {
-            debugI("Weather update already in progress, skipping.");
+            debugV("Weather update already in progress, skipping.");
             return;
         }
 
-        debugI("Starting async update of weather...");
+        debugV("Starting async update of weather...");
 
         struct FetchParams
         {
@@ -742,7 +742,7 @@ public:
         {
             latestUpdate = now;
 
-            debugI("Triggering thread to check weather now...");
+            debugV("Triggering thread to check weather now...");
             // Trigger the weather reader.
             g_ptrSystem->GetNetworkReader().FlagReader(readerIndex);
         }

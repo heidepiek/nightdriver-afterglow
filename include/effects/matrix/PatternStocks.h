@@ -218,7 +218,7 @@ private:
         int httpCode = http.GET();
         if (httpCode == HTTP_CODE_OK)
         {
-            debugI("HTTP GET OK");
+            debugV("HTTP GET OK");
             String payload = http.getString(); // Get the response payload
             _jsonDoc.clear();
             DeserializationError error = deserializeJson(_jsonDoc, payload);
@@ -318,11 +318,11 @@ private:
     {
         if (_isFetching.exchange(true))
         {
-            debugI("Stock update already in progress, skipping.");
+            debugV("Stock update already in progress, skipping.");
             return;
         }
 
-        debugI("Starting async update of stocks...");
+        debugV("Starting async update of stocks...");
 
         struct FetchParams
         {
@@ -347,9 +347,9 @@ private:
                         self->GetAllQuotes(symbols, [isAlive](const StockData& stockDataReceived)
                         {
                             if (!stockDataReceived.symbol.isEmpty())
-                                debugI("Received stock data for %s", stockDataReceived.symbol.c_str());
+                                debugV("Received stock data for %s", stockDataReceived.symbol.c_str());
                             else
-                                debugI("Failed to retrieve stock data");
+                                debugW("Failed to retrieve stock data");
                         });
                     }
                     self->_isFetching = false;
@@ -470,7 +470,7 @@ public:
     void StartQuoteDisplay(StockData data)
     {
         // Display the stock data
-        debugI("Displaying stock data for %s", data.symbol.c_str());
+        debugV("Displaying stock data for %s", data.symbol.c_str());
 
         auto pricetext = data.close >= 10000 ? String(data.close, 0) : String(data.close, 2);
         auto pricelen  = pricetext.length();

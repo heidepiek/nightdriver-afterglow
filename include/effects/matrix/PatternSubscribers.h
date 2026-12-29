@@ -134,7 +134,7 @@ class PatternSubscribers : public EffectWithId<PatternSubscribers>
 
         subscribers = response.substring(startIndex, commaIndex).toInt();
 
-        debugI("Got YouTube subscriber count for channel %s (GUID %s)", youtubeChannelName.c_str(), youtubeChannelGuid.c_str());
+        debugV("Got YouTube subscriber count for channel %s (GUID %s)", youtubeChannelName.c_str(), youtubeChannelGuid.c_str());
 
         succeededBefore = true;
     }

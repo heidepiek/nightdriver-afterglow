@@ -93,7 +93,7 @@ public:
       x = leftMargin;
       y = topMargin;
       g()->Clear();
-      debugW("Starting AlienText...");
+      debugV("Starting AlienText...");
   }
 
   void Draw() override
