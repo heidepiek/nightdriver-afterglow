@@ -46,7 +46,6 @@
 static CRGB l_SinglePixel = CRGB::Blue;
 static uint32_t l_msLastWifiDraw = 0;
 static uint32_t l_msLastBusFrame = 0;
-static bool l_wifiDirtySinceLocal = false;
 
 // The g_buffer_mutex is a global mutex used to protect access while adding or removing frames
 // from the led buffer.
@@ -94,7 +93,6 @@ uint16_t WiFiDraw()
             if (pBuffer)
             {
                 l_msLastWifiDraw = millis();
-                l_wifiDirtySinceLocal = true;
                 g_Values.Fader = 255;
                 debugV("Calling LEDBuffer::Draw from wire with %d/%lu pixels.", pixelsDrawn, (unsigned long)pBuffer->Length());
                 pBuffer->DrawBuffer();
@@ -128,12 +126,6 @@ uint16_t LocalDraw()
             // If we've never drawn from wifi before, now would also be a good time to local draw
             if (l_msLastWifiDraw == 0 || (millis() - l_msLastWifiDraw > (static_cast<uint32_t>(TIME_BEFORE_LOCAL) * MILLIS_PER_SECOND)))
             {
-                if (l_wifiDirtySinceLocal)
-                {
-                    l_wifiDirtySinceLocal = false;
-                    effectManager.StartEffect();
-                }
-
                 effectManager.Update(); // Draw the current built in effect
 
                 bool vuDrawn = false;
