@@ -714,7 +714,7 @@ static void DoSetPanic(const cli_argv& argv)
 
 static void DoDmesg(const cli_argv&)
 {
-    ConsoleManager::Instance().PrintDmesg([](const std::string& line) {
+    ConsoleManager::Instance().PrintDmesg([](std::string_view line) {
         cli_write(line);
         cli_write("\n");
     });
