@@ -289,6 +289,88 @@ class ColorFillEffect : public EffectWithId<ColorFillEffect>
     }
 };
 
+// OffEffect
+//
+// Latches a single all-black frame to clear the strip (and any mirrored onboard pixel),
+// then reports HasFrameToSend() == false so the draw loop quiesces the output bus until
+// Start() is re-invoked (e.g. after remote WiFi pixel streaming goes idle) or non-black
+// pixels appear in the frame buffer.
+
+class OffEffect : public EffectWithId<OffEffect>
+{
+  private:
+
+    bool _needsLatch = true;
+    bool _framePending = false;
+
+    bool AnyChannelNonBlack() const
+    {
+        for (const auto& gfx : _GFX)
+        {
+            if (!gfx || !gfx->leds)
+                continue;
+            const size_t count = gfx->GetLEDCount();
+            for (size_t i = 0; i < count; ++i)
+            {
+                if (gfx->leds[i])
+                    return true;
+            }
+        }
+        return false;
+    }
+
+  public:
+
+    OffEffect()
+      : EffectWithId<OffEffect>("Off")
+    {
+    }
+
+    explicit OffEffect(const JsonObjectConst& jsonObject)
+      : EffectWithId<OffEffect>(jsonObject)
+    {
+    }
+
+    void Start() override
+    {
+        _needsLatch = true;
+    }
+
+    bool HasFrameToSend() const override
+    {
+        return _framePending;
+    }
+
+    bool CanDisplayVUMeter() const override
+    {
+        return false;
+    }
+
+    bool ShouldShowTitle() const override
+    {
+        return false;
+    }
+
+    bool RequiresDoubleBuffering() const override
+    {
+        return false;
+    }
+
+    void Draw() override
+    {
+        if (_needsLatch || AnyChannelNonBlack())
+        {
+            fillSolidOnAllChannels(CRGB::Black);
+            _needsLatch = false;
+            _framePending = true;
+        }
+        else
+        {
+            _framePending = false;
+        }
+    }
+};
+
 #if USE_HUB75 || USE_ESP_HUB75
 
 // SplashLogoEffect

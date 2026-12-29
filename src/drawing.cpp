@@ -43,8 +43,10 @@
 
 #include "effects/matrix/spectrumeffects.h"
 
-static DRAM_ATTR CRGB l_SinglePixel = CRGB::Blue;
-static DRAM_ATTR uint64_t l_usLastWifiDraw = 0;
+static CRGB l_SinglePixel = CRGB::Blue;
+static uint32_t l_msLastWifiDraw = 0;
+static uint32_t l_msLastBusFrame = 0;
+static bool l_wifiDirtySinceLocal = false;
 
 // The g_buffer_mutex is a global mutex used to protect access while adding or removing frames
 // from the led buffer.
@@ -91,7 +93,8 @@ uint16_t WiFiDraw()
 
             if (pBuffer)
             {
-                l_usLastWifiDraw = micros();
+                l_msLastWifiDraw = millis();
+                l_wifiDirtySinceLocal = true;
                 g_Values.Fader = 255;
                 debugV("Calling LEDBuffer::Draw from wire with %d/%lu pixels.", pixelsDrawn, (unsigned long)pBuffer->Length());
                 pBuffer->DrawBuffer();
@@ -123,23 +126,36 @@ uint16_t LocalDraw()
         if (effectManager.EffectCount() > 0)
         {
             // If we've never drawn from wifi before, now would also be a good time to local draw
-            if (l_usLastWifiDraw == 0 || (micros() - l_usLastWifiDraw > (TIME_BEFORE_LOCAL * MICROS_PER_SECOND)))
+            if (l_msLastWifiDraw == 0 || (millis() - l_msLastWifiDraw > (static_cast<uint32_t>(TIME_BEFORE_LOCAL) * MILLIS_PER_SECOND)))
             {
+                if (l_wifiDirtySinceLocal)
+                {
+                    l_wifiDirtySinceLocal = false;
+                    effectManager.StartEffect();
+                }
+
                 effectManager.Update(); // Draw the current built in effect
 
+                bool vuDrawn = false;
                 #if SHOW_VU_METER
                     #if ENABLE_AUDIO
                         static auto spectrum = std::static_pointer_cast<SpectrumAnalyzerEffect>(GetSpectrumAnalyzer(0));
                         if (effectManager.IsVUVisible())
+                        {
                             spectrum->DrawVUMeter(g_ptrSystem->GetEffectManager().GetBaseGraphics(), 0, g_Analyzer.IsRemoteAudioActive() ? & vuPaletteBlue : &vuPaletteGreen);
+                            vuDrawn = true;
+                        }
                     #endif
                 #endif
+
+                if (!vuDrawn && !effectManager.GetCurrentEffect().HasFrameToSend())
+                    return 0;
 
                 return effectManager.g()->GetLEDCount();
             }
             else
             {
-                debugV("Not drawing local effect because last wifi draw was %lf seconds ago.", (micros() - l_usLastWifiDraw) / (float)MICROS_PER_SECOND);
+                debugV("Not drawing local effect because last wifi draw was %.1f seconds ago.", static_cast<float>(millis() - l_msLastWifiDraw) / MILLIS_PER_SECOND);
                 // It's important to return 0 when you do not draw so that the caller knows we did not
                 // render any pixels, and we can/should wait until the next frame.  Otherwise, the caller might
                 // draw the strip needlessly, which can take significant time.
@@ -309,11 +325,16 @@ void IRAM_ATTR DrawLoopTaskEntry(void *)
             // If the module has onboard LEDs, we support a couple of different types, and we set it to be the same as whatever
             // is on LED #0 of Channel #0.
 
+            l_msLastBusFrame = millis();
             ShowOnboardPixel();
             ShowOnboardRGBLED();
 
             g_Values.FPS = FastLED.getFPS();
             g_ptrSystem->GetEffectManager().ReportNewFrameAvailable();
+        }
+        else if (l_msLastBusFrame != 0 && (millis() - l_msLastBusFrame > (2U * MILLIS_PER_SECOND)))
+        {
+            g_Values.FPS = 0;
         }
 
         if (graphics && g_ptrSystem->GetEffectManager().GetCurrentEffect().ShouldShowTitle())
