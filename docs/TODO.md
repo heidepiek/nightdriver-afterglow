@@ -10,21 +10,18 @@
 
 ## 3. Effects Modernization & Engine Optimization
 * [ ] **SoulMate (`*SM*`) & Legacy Matrix Effects**:
-  * [ ] Refactor remaining heavy patterns (`PatternSMFire2021/2012`, `PatternSMNoise*`).
-  * [ ] Audit bounds checking & loop variable underflows (`uint8_t` iterators vs native `int`).
+  * [x] Refactor remaining heavy patterns (`PatternSMFire2021`, `PatternSMFire2012` done in PR #135; `PatternSMNoise*` left if needed).
+  * [x] Audit bounds checking & loop variable underflows (`uint8_t` iterators vs native `int`) across the 54 matrix effects covered by `tools/host_test/` in PRs #133–#134. *(~15–20 non-network/GIF matrix effects remain untested.)*
 * [ ] **Audio/FFT Optimization**: Evaluate replacing `kosme/arduinoFFT` with Espressif’s `esp-dsp` (leveraging ESP32-S3 LX7 PIE vector instructions).
 
 ## 4. Core Firmware Modernization (C++26 Standards)
 * [x] **Retire TaskManager VAXian Idle Spinners (`taskmgr.cpp`)**: Done — replaced Dave's legacy `Idle0`/`Idle1` busy-loop tasks with a 1 Hz `esp_timer` sampling FreeRTOS's `ulTaskGetIdleRunTimeCounterForCore()` against `portGET_RUN_TIME_COUNTER_VALUE()`, letting the real `IDLE0`/`IDLE1` tasks sleep in `WFI` and feed `task_wdt`.
-* [ ] **Data Structures**: Migrate raw C arrays to `std::array` across effects and math classes for bounds safety and range support.
-* [ ] **Memory Operations**: Audit manual `memset`/`memcpy` in network/display buffers; migrate to `std::fill`, `std::copy`, or value initialization.
-* [ ] **Ownership / Allocations**: Review raw `new` and `auto p = ...` in network/socket code for migration to `std::make_unique`.
+* [ ] **Data Structures**: Migrate raw C arrays to `std::array` across effects and math classes for bounds safety and range support. *(Salvaged `PatternSMSquaresAndDots`, `PatternSMSunRadiation`, and `PatternSMWisp` in PR #135.)*
+* [x] **Memory Operations**: Audited `src/socketserver.cpp`, `src/webserver.cpp`, `src/nd_network.cpp`, `src/gfxbase.cpp`, `src/hub75gfx.cpp` — only 6 bounded, trivially-copyable `memset`/`memcpy` sites remain.
+* [x] **Ownership / Allocations**: Audited `src/socketserver.cpp`, `src/webserver.cpp`, `src/nd_network.cpp`, `src/telnetserver.cpp` — 0 raw C++ `new` or `malloc` calls.
 
 ## 5. Host-Native Testing & Effect Previewer
-* [ ] **Host-Native ASan/UBSan Effect Harness**: Build a lightweight host C++26 binary (no PlatformIO, no ESP-IDF/WiFi/DMA emulation) compiled with `clang++ -std=gnu++26 -fsanitize=address,undefined -fno-omit-frame-pointer`:
-  * Shim only the minimal FastLED surface (`CRGB`/`CHSV`, `lib8tion` math/noise, `ColorFromPalette`, `blur2d`), a `GFXBase` backed by `std::vector<CRGB>` (ASan red-zones catch `leds[-1]` / OOB writes automatically without `mmap` guard pages), and deterministic `millis()` + existing `simbeat`/fake audio stubs.
-  * Instantiate every matrix/hex effect at real geometries (`64x64`, `64x32`, `32x32`, `16x16`, `19x19` hex / 271 px) **plus** an obnoxious prime size (e.g. `37x23`) to expose hardcoded `64`/`32` assumptions, and step `Draw()` for ~60 frames to catch wraparounds, `uint8_t` underflows, div-by-zero, shift UB, and uninitialized ctor members.
-  * Optional follow-on: wire the same host framebuffer to a simple window (Qt/SDL/pygame or `nightdriver_client.py` `DRLC` stream) for fast desktop effect debugging without flashing hardware.
+* [x] **Host-Native ASan/UBSan Effect Harness**: Done in PRs #132–#134 (`tools/host_test/`). Compiles the real `src/gfxbase.cpp` and `src/gfxhex.cpp` on Linux GCC CI and macOS Clang under `-std=gnu++26 -fsanitize=address,undefined` across **100 distinct effect classes / 207 runs** (`54` matrix × `64×64`/`480×320`, `53` × `37×23`, `24/24` non-audio hex + 271/271 serpentine round-trip, `22` strip, plus `Boid` geometry binaries).
 * [x] **Python Capture Protocol Regression Tests (`tools/test_drlc_framing.py`)**: Formalized `DRLC` framing tests (`19x19` hex/rect auto-detect, `271x1` strip with explicit non-hex, `64x64` multi-frame alignment, garbage resync, explicit hex flag) plus `#917` name-based `restore_configuration()` tests in stdlib `unittest`. (Named separately from upstream's `test_nightdriver_client.py` to avoid collision.)
 
 ## 6. CodeRabbit Audit Follow-Ups (Preserved Hot from 2026-12-22)
@@ -56,16 +53,16 @@ To trigger CodeRabbit on #122–#125 after the 1-review/hour allowance resets, c
 * *(PR #125 CLI review bounced on the 3-included-reviews/hr cap; retry in ~1 hr or comment `@coderabbitai review` on #125.)*
 
 ### B. Best Caught with Host ASan/UBSan Harness (Section 5)
-* [ ] **`src/gfxbase.cpp` — Geometry & overlapping copy bounds**:
-  * `:739` `Caleidoscope2..6`: non-square / odd / edge dimensions.
-  * `:838` `SpiralStream`: edge bounds on non-square / small panels.
-  * `:1369` `MoveInwardX`: edge bounds.
-  * `:1058`, `:1248-1249`, `:1393`, `:1402`: preserve source pixels during overlapping / wrapped / negative-displacement copies.
-  * Verify: Instantiate and step affected patterns in host ASan/UBSan harness at `64x64`, `64x32`, `32x32`, `16x16`, `19x19` hex, and `37x23` (prime); also assert expected pixel values (not just sanitizer cleanliness) for overlapping, wrapped, and negative-displacement copies.
+* [x] **`src/gfxbase.cpp` — Geometry & overlapping copy bounds** *(Done in PR #134)*:
+  * Fixed `Caleidoscope6()` (generalized from hardcoded `7 - x` to `half = std::min(_width / 2, _height / 2)`).
+  * Fixed `MoveInwardX()` (stopped reading past `_width - 1`, clamped `startY`/`endY`).
+  * Fixed `MoveX()` & `MoveY()` (allocation-free `std::gcd` cycle rotation, `delta % w/h`, no overwrite before wrap, no repeated row 0).
+  * Verified with `TestRealGFXBaseBugs()` at `64×64`, `37×23`, and `480×320` in `tools/host_test/test_patterns.cpp`.
+  * Also fixed `fadePixelToBlackBy(int16_t -> int)` and `getPolarMap()` `uint8_t` overflows on `480×320` in PR #133.
 
 ### C. Low-Risk Quick Wins (Fresh Session, Build + `./busy`)
 * [x] **`src/debug_cli.cpp:1645`**: Do not append a trailing space after an incomplete common prefix in tab completion (`TabCompletion{suffix, exact}`).
-* [ ] **`src/jsonserializer.cpp:380-381`** *(deferred)*: Re-flag writer when its save callback returns failure (requires changing `RegisterWriter()` signature from `void()` to `bool()` across `DeviceConfig` and `EffectManager`).
+* [x] **`src/jsonserializer.cpp:380-381`** *(won't fix / intentional)*: Keep `RegisterWriter()` returning `void()`. On embedded SPIFFS/LittleFS, save failures indicate full/corrupt/failing flash; retrying blindly hammers flash while `.bak` already preserves the prior good file.
 * [x] **`src/deviceconfig.cpp:217`**: Synchronize `String` setters (`SetAndSave`, `SetTimeZone`) and `SerializeToJSON()` snapshots under `_mutex`.
 * [x] **`src/deviceconfig.cpp:319`**: Thread `skipWrite` through `SetStripsFromJSON()` and `SetStrips()` when loading strips from JSON.
 * [ ] **`src/deviceconfig.cpp:686`** *(deferred)*: Use verified HTTPS (CA bundle / cert validation) for API-key validation — currently no CA bundle exists in the repo, and `PatternWeather.h` also uses `http://`.
@@ -80,7 +77,7 @@ To trigger CodeRabbit on #122–#125 after the 1-review/hour allowance resets, c
 * [ ] **`src/taskmgr.cpp:339`** *(deferred — effect-level)*: Ensure effect worker task has exited before destroying borrowed `LEDStripEffect*`.
   * Verify: Build `ws_s3_hub75-64x64`, cycle effects with workers via `./busy` for 2+ loops, check `tasks` and `heap` for leaks/panics.
 * [x] **`src/effectmanager.cpp:309-332`**: Return `String` by value from `GetCurrentEffectName()` instead of `const String&` after releasing `_effectsMutex`.
-* [ ] **`src/effectmanager.cpp:439-444`**: Audit lock ordering between current-effect-index writer and draw task.
+* [x] **`src/effectmanager.cpp:439-444`**: Superseded by earlier refactors — `SaveCurrentEffectIndex()` only calls `FlagWriter()` (atomic flag + notify), with no lock inversion.
 * [x] **`src/effectmanager.cpp:1050`**: Thread `skipSave` from `NextEffect()` through `_skipSavePending` into `ApplyEffectChange()`.
   * Verify: Switch/add/delete/reorder effects rapidly via web UI + CLI while `./busy` runs.
 * [ ] **`src/soundanalyzer.cpp:547`**: Verify `i2s_channel_read()` timeout units (ms vs ticks; `100 / portTICK_PERIOD_MS` shrinks to `10` if `CONFIG_FREERTOS_HZ == 100`).

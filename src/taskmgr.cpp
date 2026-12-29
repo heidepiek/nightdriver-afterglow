@@ -326,7 +326,7 @@ void NightDriverTaskManager::NotifyNetworkThread()
     if (_taskNetwork == nullptr)
         return;
 
-    debugW(">> Notifying Network Thread");
+    debugV(">> Notifying Network Thread");
     // Wake up the network task if it's sleeping, or request another read cycle if it isn't
     xTaskNotifyGive(_taskNetwork);
 }

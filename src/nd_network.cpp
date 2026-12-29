@@ -63,7 +63,7 @@
 #include "soundanalyzer.h"
 #include "userfs.h"
 
-extern DRAM_ATTR std::mutex g_buffer_mutex;
+extern std::mutex g_buffer_mutex;
 
 // RemoteLoopEntry
 
@@ -101,7 +101,7 @@ namespace nd_network
 
 
 #if ENABLE_WIFI
-    static DRAM_ATTR WiFiUDP l_Udp;
+    static WiFiUDP l_Udp;
 
     // Writer function and flag combo
     struct NetworkReader::ReaderEntry

@@ -138,28 +138,26 @@ void GFXBase::Clear(CRGB color)
         fill_solid(leds, _ledcount, color);
 }
 
-// getPixel
-//
-// Retrieves the color of a pixel at the specified X and Y coordinates.
+// Cold error helpers kept out-of-line so inline getPixel()/setPixel() stay tiny.
 
-CRGB GFXBase::getPixel(int16_t x, int16_t y) const
+void GFXBase::PanicInvalidPixel(int x, int y) const
 {
-    if (isValidPixel(x, y))
-        return leds[XY(x, y)];
-    else
-        Panic("Invalid index in getPixel: x=%d, y=%d, ledcount=%u", x, y, (unsigned)_ledcount);
+    Panic("Invalid index in getPixel: x=%d, y=%d, ledcount=%u", x, y, (unsigned)_ledcount);
 }
 
-// getPixel
-//
-// Retrieves the color of a pixel at the specified linear index.
-
-CRGB GFXBase::getPixel(int16_t i) const
+void GFXBase::PanicInvalidPixel(int i) const
 {
-    if (isValidPixel(i))
-        return leds[i];
-    else
-        Panic("Invalid index in getPixel: i=%d, ledcount=%u", i, (unsigned)_ledcount);
+    Panic("Invalid index in getPixel: i=%d, ledcount=%u", i, (unsigned)_ledcount);
+}
+
+void GFXBase::LogInvalidPixel(int x, int y) const noexcept
+{
+    debugE("Invalid setPixel request: x=%d, y=%d, ledcount=%u", x, y, (unsigned)_ledcount);
+}
+
+void GFXBase::LogInvalidPixel(int x) const noexcept
+{
+    debugE("Invalid setPixel request: x=%d, ledcount=%u", x, (unsigned)_ledcount);
 }
 
 void GFXBase::drawPixel(int16_t x, int16_t y, uint16_t color)
@@ -290,36 +288,12 @@ void GFXBase::fillLeds(std::unique_ptr<CRGB[]> &pLEDs)
             setPixel(x, y, pLEDs[y * _width + x]);
 }
 
-void GFXBase::setPixel(int16_t x, int16_t y, uint16_t color)
-{
-    if (isValidPixel(x, y))
-        leds[XY(x, y)] = from16Bit(color);
-    else
-        debugE("Invalid setPixel request: x=%d, y=%d, ledcount=%u", x, y, (unsigned)_ledcount);
-}
-
-void GFXBase::setPixel(int16_t x, int16_t y, CRGB color)
-{
-    if (isValidPixel(x, y))
-        leds[XY(x, y)] = color;
-    else
-        debugE("Invalid setPixel request: x=%d, y=%d, ledcount=%u", x, y, (unsigned)_ledcount);
-}
-
-void GFXBase::setPixel(int16_t x, int r, int g, int b)
-{
-    if (isValidPixel(x))
-        setPixel(x, CRGB(r, g, b));
-    else
-        debugE("Invalid setPixel request: x=%d, ledcount=%u", x, (unsigned)_ledcount);
-}
-
 // fadePixelToBlackBy
 //
 // Fast per-pixel fade toward black by 'fadeValue' (0..255).
 // Applies scale = 255 - fadeValue to the pixel's RGB in-place.
 
-void GFXBase::fadePixelToBlackBy(int16_t x, int16_t y, uint8_t fadeValue) noexcept
+void GFXBase::fadePixelToBlackBy(int x, int y, uint8_t fadeValue) noexcept
 {
     CRGB &px = leds[XY(x, y)];
     const uint8_t scale = 255 - fadeValue;
@@ -329,7 +303,7 @@ void GFXBase::fadePixelToBlackBy(int16_t x, int16_t y, uint8_t fadeValue) noexce
     px.b = (uint8_t)((((uint16_t)px.b) * scale_fixed) >> 8);
 }
 
-void GFXBase::fadePixelToBlackBy(int16_t i, uint8_t fadeValue) noexcept
+void GFXBase::fadePixelToBlackBy(int i, uint8_t fadeValue) noexcept
 {
     CRGB &px = leds[i];
     const uint8_t scale = 255 - fadeValue;
@@ -426,7 +400,7 @@ void GFXBase::setPixelsF(float fPos, float count, CRGB c, bool bMerge) const
             leds[(int)p] = bMerge ? leds[(int)p] + c2 : c2;
 }
 
-void GFXBase::blurRows(CRGB *leds, uint16_t width, uint16_t height, uint16_t first, fract8 blur_amount)
+void GFXBase::blurRows(CRGB *leds, int width, int height, int first, fract8 blur_amount)
 {
     // blur rows same as columns, for irregular matrix
     uint8_t keep = 255 - blur_amount;
@@ -451,7 +425,7 @@ void GFXBase::blurRows(CRGB *leds, uint16_t width, uint16_t height, uint16_t fir
 
 // blurColumns: perform a blur1d on each column of a rectangular matrix
 
-void GFXBase::blurColumns(CRGB *leds, uint16_t width, uint16_t height, uint16_t first, fract8 blur_amount)
+void GFXBase::blurColumns(CRGB *leds, int width, int height, int first, fract8 blur_amount)
 {
     // blur columns
     uint8_t keep = 255 - blur_amount;
@@ -474,7 +448,7 @@ void GFXBase::blurColumns(CRGB *leds, uint16_t width, uint16_t height, uint16_t 
     }
 }
 
-void GFXBase::blur2d(CRGB *leds, uint16_t width, uint16_t firstColumn, uint16_t height, uint16_t firstRow, fract8 blur_amount)
+void GFXBase::blur2d(CRGB *leds, int width, int firstColumn, int height, int firstRow, fract8 blur_amount)
 {
     blurRows(leds, width, height, firstColumn, blur_amount);
     blurColumns(leds, width, height, firstRow, blur_amount);
@@ -804,34 +778,14 @@ void GFXBase::Caleidoscope5() const
 
 void GFXBase::Caleidoscope6() const
 {
-    for (int x = 1; x < ((_width + 1) / 2); x++)
+    const int half = std::min(static_cast<int>(_width) / 2, static_cast<int>(_height) / 2);
+    for (int y = 0; y < half - 1; y++)
     {
-        leds[XY(7 - x, 7)] = leds[XY(x, 0)];
-    } // a
-    for (int x = 2; x < ((_width + 1) / 2); x++)
-    {
-        leds[XY(7 - x, 6)] = leds[XY(x, 1)];
-    } // b
-    for (int x = 3; x < ((_width + 1) / 2); x++)
-    {
-        leds[XY(7 - x, 5)] = leds[XY(x, 2)];
-    } // c
-    for (int x = 4; x < ((_width + 1) / 2); x++)
-    {
-        leds[XY(7 - x, 4)] = leds[XY(x, 3)];
-    } // d
-    for (int x = 5; x < ((_width + 1) / 2); x++)
-    {
-        leds[XY(7 - x, 3)] = leds[XY(x, 4)];
-    } // e
-    for (int x = 6; x < ((_width + 1) / 2); x++)
-    {
-        leds[XY(7 - x, 2)] = leds[XY(x, 5)];
-    } // f
-    for (int x = 7; x < ((_width + 1) / 2); x++)
-    {
-        leds[XY(7 - x, 1)] = leds[XY(x, 6)];
-    } // g
+        for (int x = y + 1; x < half; x++)
+        {
+            leds[XY(half - 1 - x, half - 1 - y)] = leds[XY(x, y)];
+        }
+    }
 }
 
 // SpiralStream
@@ -1371,12 +1325,15 @@ CRGB GFXBase::HsvToRgb(uint8_t h, uint8_t s, uint8_t v)
 // This can't be in gfxbase.h because it uses the FillGetNoise() function template.
 void GFXBase::MoveInwardX(int startY, int endY)
 {
-    for (int y = startY; y <= endY; y++)
+    const int y0 = std::max(0, startY);
+    const int y1 = std::min(static_cast<int>(_height) - 1, endY);
+    const int mid = static_cast<int>(_width) / 2;
+    for (int y = y0; y <= y1; y++)
     {
-        for (int x = _width / 2; x > 0; x--)
+        for (int x = mid; x > 0; x--)
             leds[XY(x, y)] = leds[XY(x - 1, y)];
 
-        for (int x = _width / 2; x < (int)_width; x++)
+        for (int x = mid; x < static_cast<int>(_width) - 1; x++)
             leds[XY(x, y)] = leds[XY(x + 1, y)];
     }
 }
@@ -1395,27 +1352,60 @@ void GFXBase::MoveOutwardsX(int startY, int endY)
 
 void GFXBase::MoveX(uint8_t delta) const
 {
-    for (int y = 0; y < (int)_height; y++)
+    if (_width == 0 || _height == 0)
+        return;
+    const int w = static_cast<int>(_width);
+    const int shift = delta % w;
+    if (shift == 0)
+        return;
+    const int cycles = std::gcd(w, shift);
+    for (int y = 0; y < static_cast<int>(_height); y++)
     {
-        for (int x = 0; x < (int)_width - delta; x++)
-            leds[XY(x, y)] = leds[XY(x + delta, y)];
-        for (int x = (int)_width - delta; x < (int)_width; x++)
-            leds[XY(x, y)] = leds[XY(x + delta - (int)_width, y)];
+        for (int start = 0; start < cycles; start++)
+        {
+            const CRGB tmp = leds[XY(start, y)];
+            int dst = start;
+            for (;;)
+            {
+                int src = dst + shift;
+                if (src >= w)
+                    src -= w;
+                if (src == start)
+                    break;
+                leds[XY(dst, y)] = leds[XY(src, y)];
+                dst = src;
+            }
+            leds[XY(dst, y)] = tmp;
+        }
     }
 }
 
 void GFXBase::MoveY(uint8_t delta) const
 {
-    CRGB tmp = 0;
-    for (int x = 0; x < (int)_width; x++)
+    if (_width == 0 || _height == 0)
+        return;
+    const int h = static_cast<int>(_height);
+    const int shift = delta % h;
+    if (shift == 0)
+        return;
+    const int cycles = std::gcd(h, shift);
+    for (int x = 0; x < static_cast<int>(_width); x++)
     {
-        tmp = leds[XY(x, 0)];
-        for (int m = 0; m < delta; m++)
+        for (int start = 0; start < cycles; start++)
         {
-            for (int y = 0; y < (int)_height - 1; y++)
-                leds[XY(x, y)] = leds[XY(x, y + 1)];
-
-            leds[XY(x, (int)_height - 1)] = tmp;
+            const CRGB tmp = leds[XY(x, start)];
+            int dst = start;
+            for (;;)
+            {
+                int src = dst + shift;
+                if (src >= h)
+                    src -= h;
+                if (src == start)
+                    break;
+                leds[XY(x, dst)] = leds[XY(x, src)];
+                dst = src;
+            }
+            leds[XY(x, dst)] = tmp;
         }
     }
 }
@@ -1492,9 +1482,9 @@ const GFXBase::PolarMapArray& GFXBase::getPolarMap()
                     float angle_rad = atan2f(static_cast<float>(y), static_cast<float>(x));
                     float radius_float = hypotf(static_cast<float>(x), static_cast<float>(y));
 
-                    rMap[x + C_X][y + C_Y].angle = 128.0f * (angle_rad / std::numbers::pi_v<float>);
-                    rMap[x + C_X][y + C_Y].scaled_radius = radius_float * mapp;
-                    rMap[x + C_X][y + C_Y].unscaled_radius = radius_float;
+                    rMap[x + C_X][y + C_Y].angle = static_cast<uint8_t>(static_cast<int>(128.0f * (angle_rad / std::numbers::pi_v<float>)));
+                    rMap[x + C_X][y + C_Y].scaled_radius = static_cast<uint8_t>(std::clamp(radius_float * mapp, 0.0f, 255.0f));
+                    rMap[x + C_X][y + C_Y].unscaled_radius = static_cast<uint8_t>(std::clamp(radius_float, 0.0f, 255.0f));
                 }
             }
 

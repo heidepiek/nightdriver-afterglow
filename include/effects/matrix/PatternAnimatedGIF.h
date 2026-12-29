@@ -336,7 +336,7 @@ public:
         int offsetX = (MATRIX_WIDTH - dstWidth) / 2;
         int offsetY = (MATRIX_HEIGHT - dstHeight) / 2;
 
-        debugI("GIF scaling: %dx%d -> %dx%d (scale %.2f,%.2f) offset (%d,%d)",
+        debugV("GIF scaling: %dx%d -> %dx%d (scale %.2f,%.2f) offset (%d,%d)",
                (int)gifWidth, (int)gifHeight, (int)dstWidth, (int)dstHeight, scaleX, scaleY, (int)offsetX, (int)offsetY);
 
         g_gifDecoderState._offsetX   = offsetX;

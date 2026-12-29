@@ -28,6 +28,10 @@
 
 #include "globals.h"
 
+#include <algorithm>
+#include <cstdio>
+#include <ctime>
+
 #include "console.h"
 #include "debug_cli.h"
 #include "logger.h"
@@ -229,6 +233,9 @@ void ConsoleManager::Broadcast(LogLevel level, const char* tag, const char* mess
 
 void ConsoleManager::AddDmesgLine(std::string_view line)
 {
+    const time_t now = time(nullptr);
+    const uint32_t bootMs = millis();
+
     size_t start = 0;
     while (start < line.size())
     {
@@ -268,17 +275,20 @@ void ConsoleManager::AddDmesgLine(std::string_view line)
         std::lock_guard<std::recursive_mutex> lock(_mutex);
         if (_dmesgBuffer.size() < DMESG_BUFFER_SIZE)
         {
-            _dmesgBuffer.push_back(std::string(sub));
+            _dmesgBuffer.push_back(DmesgEntry{now, bootMs, std::string(sub)});
         }
         else
         {
-            _dmesgBuffer[_dmesgHead].assign(sub.data(), sub.size());
+            auto& slot = _dmesgBuffer[_dmesgHead];
+            slot.timestamp = now;
+            slot.bootMillis = bootMs;
+            slot.text.assign(sub.data(), sub.size());
             _dmesgHead = (_dmesgHead + 1) % DMESG_BUFFER_SIZE;
         }
     }
 }
 
-void ConsoleManager::PrintDmesg(std::function<void(const std::string&)> printFunc)
+void ConsoleManager::PrintDmesg(std::function<void(std::string_view)> printFunc)
 {
     std::lock_guard<std::recursive_mutex> lock(_mutex);
     if (_dmesgBuffer.empty())
@@ -286,11 +296,41 @@ void ConsoleManager::PrintDmesg(std::function<void(const std::string&)> printFun
         return;
     }
 
+    static constexpr time_t kValidEpochFloor = 1700000000;
+    std::string formatted;
+    formatted.reserve(160);
+
+    auto emitEntry = [&](const DmesgEntry& entry)
+    {
+        char prefix[32];
+        int prefixLen = 0;
+        if (entry.timestamp >= kValidEpochFloor)
+        {
+            struct tm timeinfo = {};
+            localtime_r(&entry.timestamp, &timeinfo);
+            prefixLen = static_cast<int>(strftime(prefix, sizeof(prefix), "[%Y-%m-%d %H:%M:%S] ", &timeinfo));
+        }
+        else
+        {
+            prefixLen = snprintf(prefix, sizeof(prefix), "[+%lu.%03lus] ",
+                                 static_cast<unsigned long>(entry.bootMillis / 1000),
+                                 static_cast<unsigned long>(entry.bootMillis % 1000));
+        }
+
+        formatted.clear();
+        if (prefixLen > 0)
+        {
+            formatted.append(prefix, std::min(static_cast<size_t>(prefixLen), sizeof(prefix) - 1));
+        }
+        formatted.append(entry.text);
+        printFunc(formatted);
+    };
+
     if (_dmesgBuffer.size() < DMESG_BUFFER_SIZE)
     {
-        for (const auto& line : _dmesgBuffer)
+        for (const auto& entry : _dmesgBuffer)
         {
-            printFunc(line);
+            emitEntry(entry);
         }
     }
     else
@@ -298,7 +338,7 @@ void ConsoleManager::PrintDmesg(std::function<void(const std::string&)> printFun
         for (size_t i = 0; i < DMESG_BUFFER_SIZE; ++i)
         {
             size_t idx = (_dmesgHead + i) % DMESG_BUFFER_SIZE;
-            printFunc(_dmesgBuffer[idx]);
+            emitEntry(_dmesgBuffer[idx]);
         }
     }
 }

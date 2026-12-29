@@ -245,8 +245,8 @@ void onReceiveESPNOW(const esp_now_recv_info_t *recvInfo, const uint8_t *data, i
 // Global Variables
 //
 
-DRAM_ATTR std::unique_ptr<SystemContainer> g_ptrSystem;
-DRAM_ATTR std::mutex g_buffer_mutex;
+std::unique_ptr<SystemContainer> g_ptrSystem;
+std::mutex g_buffer_mutex;
 
 // The one and only instance of ImprovSerial.  We instantiate it as the type needed
 // for the serial port on this module.  That's usually HardwareSerial but can be
@@ -262,7 +262,7 @@ std::unique_ptr<ImprovSerial<typeof(Serial)>> g_pImprovSerial;
 // Imagine a setup of 5 Christmas trees, where each tree was made up of 4 concentric rings of decreasing
 // size, like 16, 12, 8, 4.  You would have NUM_FANS of 5 and MAX_RINGS of 4 and your ring table would be 16, 12, 8 4.
 
-DRAM_ATTR const int g_aRingSizeTable[MAX_RINGS] =
+const int g_aRingSizeTable[MAX_RINGS] =
 {
     RING_SIZE_0,
     RING_SIZE_1,

@@ -292,6 +292,14 @@ void LoadEffectFactories()
     // === EFFECT SETS ===
     // These sections are shared by multiple projects
 
+    #if defined(EFFECTS_OFF)
+        // Default-dark / remote-pixel-slave effect; latches one black frame then quiesces the LED bus.
+        // Placed first so it takes slot 0 even when combined with another effect set for manual fallback.
+        RegisterAll(*g_ptrEffectFactories,
+            Effect<OffEffect>()
+        );
+    #endif
+
     #if defined(EFFECTS_MINIMAL)
         // Minimal effect set for projects with limited memory/space
         RegisterAll(*g_ptrEffectFactories,

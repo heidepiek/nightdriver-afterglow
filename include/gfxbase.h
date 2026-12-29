@@ -204,7 +204,7 @@ public:
         return _currentPalette;
     }
 
-    virtual size_t GetLEDCount() const
+    size_t GetLEDCount() const
     {
         return _ledcount;
     }
@@ -256,14 +256,20 @@ public:
     virtual void Clear(CRGB color = CRGB::Black);
 
     __attribute__((always_inline))
-    virtual bool isValidPixel(uint x, uint y) const noexcept
+    bool isValidPixel(uint x, uint y) const noexcept
     {
         // Check that the pixel location is within the matrix's bounds
+        #if USE_HUB75 && !USE_SCREEN
+        return x < MATRIX_WIDTH && y < MATRIX_HEIGHT;
+        #elif HEXAGON
+        return xy(x, y) < _ledcount;
+        #else
         return x < _width && y < _height;
+        #endif
     }
 
     __attribute__((always_inline))
-    virtual bool isValidPixel(uint n) const noexcept
+    bool isValidPixel(uint n) const noexcept
     {
         // Check that the pixel location is within the matrix's bounds
         return n < _ledcount;
@@ -286,18 +292,18 @@ public:
     // in the XY() function of your class
 
     __attribute__((always_inline))
-    inline virtual uint16_t xy(uint16_t x, uint16_t y) const noexcept
+    inline virtual size_t xy(int x, int y) const noexcept
     {
         if (x & 0x01)
         {
             // Odd rows run backwards
-            uint8_t reverseY = (_height - 1) - y;
-            return (x * _height) + reverseY;
+            int reverseY = (_height - 1) - y;
+            return static_cast<size_t>(x) * static_cast<size_t>(_height) + static_cast<size_t>(reverseY);
         }
         else
         {
             // Even rows run forwards
-            return (x * _height) + y;
+            return static_cast<size_t>(x) * static_cast<size_t>(_height) + static_cast<size_t>(y);
         }
     }
 
@@ -305,8 +311,10 @@ public:
     // it's a very simple layout.  Others may need to override this function.  Using a #define here allows
     // us to avoid an extra virtual function call in the inner loop of the effects.
 
-    #if USE_HUB75 || USE_ESP_HUB75 || USE_MPDMA_HUB75
+    #if USE_HUB75
         #define XY(x, y) ((y) * MATRIX_WIDTH + (x))
+    #elif HEXAGON
+        #define XY(x, y) xy((x), (y))
     #elif HELMET
         #define XY(x, y) (x, MATRIX_HEIGHT - 1 - y)           // Invert the Y axis for the helmet display
     #else
@@ -314,18 +322,28 @@ public:
     #endif
 
     // Retrieves the color of a pixel at the specified X and Y coordinates.
-    virtual CRGB getPixel(int16_t x, int16_t y) const;
+    __attribute__((always_inline)) CRGB getPixel(int x, int y) const
+    {
+        if (isValidPixel(x, y))
+            return leds[XY(x, y)];
+        PanicInvalidPixel(x, y);
+    }
 
     // Retrieves the color of a pixel at the specified linear index.
-    virtual CRGB getPixel(int16_t i) const;
+    __attribute__((always_inline)) CRGB getPixel(int i) const
+    {
+        if (isValidPixel(i))
+            return leds[i];
+        PanicInvalidPixel(i);
+    }
 
-    __attribute__((always_inline)) virtual void addColor(int16_t i, CRGB c)
+    __attribute__((always_inline)) void addColor(int i, CRGB c)
     {
         if (isValidPixel(i))
             leds[i] += c;
     }
 
-    __attribute__((always_inline)) virtual void drawPixel(int16_t x, int16_t y, CRGB color)
+    __attribute__((always_inline)) void drawPixel(int16_t x, int16_t y, CRGB color)
     {
         if (isValidPixel(x, y))
             leds[XY(x, y)] = color;
@@ -347,24 +365,49 @@ public:
 
     virtual void fillLeds(std::unique_ptr<CRGB[]> &pLEDs);
 
-    virtual void setPixel(int16_t x, int16_t y, uint16_t color);
-    virtual void setPixel(int16_t x, int16_t y, CRGB color);
-    virtual void setPixel(int16_t x, int r, int g, int b);
+    __attribute__((always_inline)) void setPixel(int x, int y, uint16_t color) noexcept
+    {
+        if (isValidPixel(x, y))
+            leds[XY(x, y)] = from16Bit(color);
+        else
+            LogInvalidPixel(x, y);
+    }
+
+    __attribute__((always_inline)) void setPixel(int x, int y, CRGB color) noexcept
+    {
+        if (isValidPixel(x, y))
+            leds[XY(x, y)] = color;
+        else
+            LogInvalidPixel(x, y);
+    }
+
+    __attribute__((always_inline)) void setPixel(int x, int r, int g, int b) noexcept
+    {
+        if (isValidPixel(x))
+            setPixel(x, CRGB(r, g, b));
+        else
+            LogInvalidPixel(x);
+    }
 
     // Fast per-pixel fade toward black by 'fadeValue' (0..255).
     // Applies scale = 255 - fadeValue to the pixel's RGB in-place.
-    void fadePixelToBlackBy(int16_t x, int16_t y, uint8_t fadeValue) noexcept;
+    void fadePixelToBlackBy(int x, int y, uint8_t fadeValue) noexcept;
 
     // Linear-index overload
-    void fadePixelToBlackBy(int16_t i, uint8_t fadeValue) noexcept;
+    void fadePixelToBlackBy(int i, uint8_t fadeValue) noexcept;
 
-    __attribute__((always_inline)) virtual void setPixel(int x, CRGB color) noexcept
+    __attribute__((always_inline)) void setPixel(int x, CRGB color) noexcept
     {
         if (isValidPixel(x))
             leds[x] = color;
         else
-            debugE("Invalid setPixel request: x=%d, ledcount=%u", x, (unsigned)_ledcount);
+            LogInvalidPixel(x);
     }
+
+    [[noreturn, gnu::cold, gnu::noinline]] void PanicInvalidPixel(int x, int y) const;
+    [[noreturn, gnu::cold, gnu::noinline]] void PanicInvalidPixel(int i) const;
+    [[gnu::cold, gnu::noinline]] void LogInvalidPixel(int x, int y) const noexcept;
+    [[gnu::cold, gnu::noinline]] void LogInvalidPixel(int x) const noexcept;
 
     // DrawSafeCircle
     virtual void DrawSafeCircle(int centerX, int centerY, int radius, CRGB color) noexcept;
@@ -387,12 +430,12 @@ public:
     //   We fill pixel with .75 worth of color
     void setPixelsF(float fPos, float count, CRGB c, bool bMerge = false) const;
 
-    void blurRows(CRGB *leds, uint16_t width, uint16_t height, uint16_t first, fract8 blur_amount);
+    void blurRows(CRGB *leds, int width, int height, int first, fract8 blur_amount);
 
     // blurColumns: perform a blur1d on each column of a rectangular matrix
-    void blurColumns(CRGB *leds, uint16_t width, uint16_t height, uint16_t first, fract8 blur_amount);
+    void blurColumns(CRGB *leds, int width, int height, int first, fract8 blur_amount);
 
-    void blur2d(CRGB *leds, uint16_t width, uint16_t firstColumn, uint16_t height, uint16_t firstRow, fract8 blur_amount);
+    void blur2d(CRGB *leds, int width, int firstColumn, int height, int firstRow, fract8 blur_amount);
 
     void BlurFrame(int amount);
 

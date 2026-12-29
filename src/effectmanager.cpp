@@ -55,9 +55,9 @@
 
 extern std::unique_ptr<EffectFactories> g_ptrEffectFactories;
 extern std::map<int, JSONEffectFactory> g_JsonStarryNightEffectFactories;
-DRAM_ATTR size_t g_EffectsManagerJSONBufferSize = 0;
-static DRAM_ATTR size_t l_EffectsManagerJSONWriterIndex = SIZE_MAX;
-static DRAM_ATTR size_t l_CurrentEffectWriterIndex = SIZE_MAX;
+size_t g_EffectsManagerJSONBufferSize = 0;
+static size_t l_EffectsManagerJSONWriterIndex = SIZE_MAX;
+static size_t l_CurrentEffectWriterIndex = SIZE_MAX;
 
 //
 // EffectManager initialization functions
@@ -248,11 +248,6 @@ void EffectManager::AddEffectEventListener(IEffectEventListener& listener)
 }
 
 // Must provide at least one drawing instance, like the first matrix or strip we are drawing on
-std::shared_ptr<GFXBase> EffectManager::g(int iChannel) const
-{
-    return _gfx[iChannel];
-}
-
 bool EffectManager::IsEffectEnabled(size_t i) const
 {
     if (i >= _vEffects.size())
