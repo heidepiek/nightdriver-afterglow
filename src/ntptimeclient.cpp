@@ -51,12 +51,12 @@
 
 #include <esp_sntp.h>
 
-static DRAM_ATTR std::atomic<bool> l_bClockSet{false};
-static DRAM_ATTR std::atomic<bool> l_bPendingNotification{false};
-static DRAM_ATTR timeval l_pendingTv;
-static DRAM_ATTR int64_t l_pendingAdjustmentUs = 0;
-static DRAM_ATTR bool l_pendingLog = false;
-static DRAM_ATTR bool l_pendingImportantLog = false;
+static std::atomic<bool> l_bClockSet{false};
+static std::atomic<bool> l_bPendingNotification{false};
+static timeval l_pendingTv;
+static int64_t l_pendingAdjustmentUs = 0;
+static bool l_pendingLog = false;
+static bool l_pendingImportantLog = false;
 
 bool NTPTimeClient::HasClockBeenSet()
 {

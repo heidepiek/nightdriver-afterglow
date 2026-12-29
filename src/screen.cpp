@@ -75,10 +75,10 @@
 
 #define SHOW_FPS true // Indicates whether little lcd should show FPS
 
-DRAM_ATTR std::mutex Screen::_screenMutex; // The storage for the mutex of the screen class
+std::mutex Screen::_screenMutex; // The storage for the mutex of the screen class
 
 // What page of screen we are showing
-DRAM_ATTR uint8_t g_iCurrentPage = 0; // Will initialize to last active page on first draw
+uint8_t g_iCurrentPage = 0; // Will initialize to last active page on first draw
 
 // Default implementation for Page button handler (zero-based):
 // Button 0 = NextEffect, Button 1 = Flip page
