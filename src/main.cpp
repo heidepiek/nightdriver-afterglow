@@ -736,7 +736,7 @@ void loop()
         #endif
 
         #if ENABLE_OTA
-            if (nd_network::IsNetworkConnected())
+            if (nd_network::IsNetworkConnected() || g_Values.UpdateStarted)
                 ArduinoOTA.handle();
         #endif
 
@@ -838,9 +838,8 @@ void loop()
             }
         }
 
-        // Once an update is underway, we loop tightly on ArduinoOTA.handle.  Otherwise, we delay a bit to share the CPU.
-
-        if (!g_Values.UpdateStarted)
-            delay(1);
+        // Yield at least one FreeRTOS tick so IDLE0 and housekeeping tasks run (even on 100 Hz tick configs).
+        // ArduinoOTA.handle() runs its own internal transfer loop once an update starts.
+        vTaskDelay(std::max<TickType_t>(1, pdMS_TO_TICKS(1)));
     }
 }

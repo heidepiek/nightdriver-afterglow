@@ -44,6 +44,9 @@
     #include <iterator>
     #include <memory>
     #include <nvs.h>
+    #if ENABLE_OTA
+        #include <Update.h>
+    #endif
     #include <vector>
     #include <WiFi.h>
 
@@ -1322,6 +1325,9 @@ void SetupOTA(const String &strHostname)
 {
 #if ENABLE_OTA
     ArduinoOTA.setRebootOnSuccess(true);
+    // Match espota's patience more closely than the 1s library default so a brief
+    // WiFi retransmit does not inject an extra unframed "Try[1]" reply that desyncs espota.
+    ArduinoOTA.setTimeout(5000);
     if (!strHostname.isEmpty())
         ArduinoOTA.setHostname(strHostname.c_str());
     else
@@ -1339,31 +1345,49 @@ void SetupOTA(const String &strHostname)
     }).onEnd([]() {
         debugI("\nEnd OTA");
         g_Values.UpdateStarted = false;
+        // ArduinoOTA only waits 110ms after client.print("OK") / client.stop() before ESP.restart().
+        // Give lwIP a second to deliver/retransmit OK+FIN over lossy WiFi before tearing down the radio.
+        delay(1000);
     }).onProgress([](unsigned int progress, unsigned int total) {
-        static uint last_time = millis();
+        static uint32_t last_time = millis();
+        const unsigned int p = (total > 0)
+            ? std::min<unsigned int>(100U, static_cast<unsigned int>((static_cast<uint64_t>(progress) * 100U) / total))
+            : 0U;
         if (millis() - last_time > 1000)
         {
             last_time = millis();
-            auto p = (progress / (total / 100));
             debugI("OTA Progress: %u%%\r", p);
 
-            auto pMatrix = g_ptrSystem->GetEffectManager().GetBaseGraphics()[0];
-            pMatrix->SetCaption(str_sprintf("Update:%d%%", p), CAPTION_TIME);
+            auto &baseGraphics = g_ptrSystem->GetEffectManager().GetBaseGraphics();
+            if (!baseGraphics.empty() && baseGraphics[0] != nullptr)
+                baseGraphics[0]->SetCaption(str_sprintf("Update:%u%%", p), CAPTION_TIME);
         }
         else
         {
-            debugV("OTA Progress: %u%%\r", (progress / (total / 100)));
+            debugV("OTA Progress: %u%%\r", p);
         }
     }).onError([](ota_error_t error) {
         g_Values.UpdateStarted = false;
-        debugE("OTA Error [%u]: ", error);
 
-        if (error == OTA_AUTH_ERROR) debugW("Auth Failed");
-        else if (error == OTA_BEGIN_ERROR) debugW("Begin Failed");
-        else if (error == OTA_CONNECT_ERROR) debugW("Connect Failed");
-        else if (error == OTA_RECEIVE_ERROR) debugW("Receive Failed");
-        else if (error == OTA_END_ERROR) debugW("End Failed");
-        Panic("OTA Flash update failed.");
+        const char *reason = "Unknown";
+        switch (error)
+        {
+            case OTA_AUTH_ERROR:    reason = "Auth Failed";    break;
+            case OTA_BEGIN_ERROR:   reason = "Begin Failed";   break;
+            case OTA_CONNECT_ERROR: reason = "Connect Failed"; break;
+            case OTA_RECEIVE_ERROR: reason = "Receive Failed"; break;
+            case OTA_END_ERROR:     reason = "End Failed";     break;
+            default:                                           break;
+        }
+
+        const char *updateError = Update.errorString();
+        if (updateError != nullptr && updateError[0] != '\0')
+            debugE("OTA Error [%u]: %s (Update: %s)", static_cast<unsigned int>(error), reason, updateError);
+        else
+            debugE("OTA Error [%u]: %s", static_cast<unsigned int>(error), reason);
+
+        // Do not Panic() on OTA errors: the running partition is still intact, so
+        // aborting cleanly lets the device stay online and accept a retry.
     });
     ArduinoOTA.begin();
 #endif
