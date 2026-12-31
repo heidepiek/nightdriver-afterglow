@@ -1369,6 +1369,7 @@ void SetupOTA(const String &strHostname)
             debugV("OTA Progress: %u%%\r", p);
         }
     }).onError([](ota_error_t error) {
+        g_Values.LastLoopHeartbeat.store(millis(), std::memory_order_relaxed);
         g_Values.UpdateStarted = false;
 
         const char *reason = "Unknown";
