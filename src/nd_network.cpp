@@ -1344,10 +1344,12 @@ void SetupOTA(const String &strHostname)
         #endif
     }).onEnd([]() {
         debugI("\nEnd OTA");
-        g_Values.UpdateStarted = false;
         // ArduinoOTA only waits 110ms after client.print("OK") / client.stop() before ESP.restart().
-        // Give lwIP a second to deliver/retransmit OK+FIN over lossy WiFi before tearing down the radio.
+        // Keep UpdateStarted true during the 1s flush so the software watchdog does not fire early
+        // on uploads longer than 30s, then refresh the heartbeat before clearing it.
         delay(1000);
+        g_Values.LastLoopHeartbeat.store(millis(), std::memory_order_relaxed);
+        g_Values.UpdateStarted = false;
     }).onProgress([](unsigned int progress, unsigned int total) {
         static uint32_t last_time = millis();
         const unsigned int p = (total > 0)
